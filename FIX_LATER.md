@@ -172,3 +172,5 @@ Smaller issues found along the way. One line each. Blockers never go here.
 - Q18 lyrics admin: `act` in `AdminTools` (Lyrics.tsx, from Q7) has no try/catch, so a failed Hide / Pick server action leaves its buttons disabled until the page reloads.
 - Q18 lyrics: on desktop with the side panel open, an admin sees the Hide / Pick another tools twice (in the panel and under "Lyrics admin").
 - Q18 lyrics: the per-song Lyrics on/off still changes offline (device copy, sent up on the next sync) rather than showing OFFLINE_MSG; deliberate, like Numbers/Chords, but differs from the "writes disabled offline" rule.
+- Key order: home song rows (`SongRow.tsx`) show the key as plain text ("Ab", "F#") instead of A♭ / F♯ like the pickers and chips; spelling only, the order is right.
+- Key order: the Make a chart key dropdown and the setlist key picker were checked by tests only, not on the live site (both need sign-in).
