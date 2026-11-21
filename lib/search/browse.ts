@@ -1,4 +1,5 @@
 import type { SongDoc } from "./pack";
+import { keyRank } from "../chart/transpose";
 
 // Filters, sorting, facets and URL state for the home page. Pure functions, all in the browser.
 
@@ -16,12 +17,12 @@ export function canonKey(k: string | null): string | null {
   return (m[3] ? MINOR : MAJOR)[pc];
 }
 
-/** Sort position: C, Cm, Db, C#m, D, Dm ... unknown last. */
+/** Sort position, A♭ first and G last (KEY_ORDER): Ab, G#m, A, Am ... G, Gm, unknown last. */
 export function keyOrder(k: string | null): number {
   const c = canonKey(k);
   if (!c) return 99;
   const i = MAJOR.indexOf(c);
-  return i >= 0 ? i * 2 : MINOR.indexOf(c) * 2 + 1;
+  return i >= 0 ? keyRank(i) * 2 : keyRank(MINOR.indexOf(c)) * 2 + 1;
 }
 
 // ── filters ─────────────────────────────────────────────────────────────────

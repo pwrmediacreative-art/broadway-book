@@ -3,7 +3,7 @@
 // The chart header on one short screen: title (required), artist, key (optional), time,
 // BPM (typed or Tap tempo). Used by New chart and by the editor's "Song info" sheet.
 import { useEffect, useRef, useState } from "react";
-import { keyChoices, pretty } from "@/lib/chart";
+import { allKeysInOrder, keyListLabel, pretty } from "@/lib/chart";
 import { cleanBpm, TIMES } from "@/lib/make/model";
 import { libraryKey } from "./actions";
 
@@ -82,9 +82,9 @@ export default function HeaderFields({ value, onChange, autoFocus }: { value: He
         </label>
         <select id="mk-key" className={`${field} font-bb-data font-semibold`} value={value.key ?? ""} onChange={(e) => set({ key: e.target.value || null })}>
           <option value="">No key yet</option>
-          {[...keyChoices(false), ...keyChoices(true)].map((k) => (
+          {allKeysInOrder().map((k) => (
             <option key={k} value={k}>
-              {pretty(k)}
+              {pretty(keyListLabel(k))}
             </option>
           ))}
         </select>

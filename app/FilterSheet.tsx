@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { pretty } from "@/lib/chart/layout";
+import { keyListLabel } from "@/lib/chart/transpose";
 import { countFilters, NO_FILTERS, TEMPOS, type Facets, type Filters, type Tempo } from "@/lib/search/browse";
 
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -118,7 +120,7 @@ export default function FilterSheet({
             <Section title="Key">
               {fx.keys.map(({ value }) => (
                 <Chip key={value} on={f.keys.includes(value)} onClick={() => setF({ ...f, keys: toggle(f.keys, value) })}>
-                  <span className="font-bb-data">{value}</span>
+                  <span className="font-bb-data">{pretty(keyListLabel(value))}</span>
                 </Chip>
               ))}
             </Section>

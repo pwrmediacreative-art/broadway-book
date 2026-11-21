@@ -131,6 +131,32 @@ export function keyChoices(minor: boolean): string[] {
   return minor ? MINOR_NAMES : MAJOR_NAMES;
 }
 
+/**
+ * The one order every key list in the app uses: A♭ first, G last (as pitch classes).
+ * Pickers, dropdowns, home Key chips and Sort by key all read it, so they can't drift apart.
+ */
+export const KEY_ORDER: readonly number[] = [8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7];
+
+/** Place of a pitch class in KEY_ORDER: A♭ = 0 … G = 11. */
+export function keyRank(pc: number): number {
+  return KEY_ORDER.indexOf(mod(pc, 12));
+}
+
+/** The 12 keys of one mode in list order: A♭ … G, or G#m … Gm. */
+export function orderedKeys(minor: boolean): string[] {
+  return KEY_ORDER.map((pc) => keyChoices(minor)[pc]);
+}
+
+/** Every key for a dropdown that lists both modes: A♭ … G, then G#m … Gm. */
+export function allKeysInOrder(): string[] {
+  return [...orderedKeys(false), ...orderedKeys(true)];
+}
+
+/** How a key reads in a list: the 6th major key shows both spellings ("F#/Gb"). Values never change. */
+export function keyListLabel(label: string): string {
+  return label.replace(/^F#(?!m)/, "F#/Gb");
+}
+
 /** Common spelling for a pitch class + mode. */
 export function commonKey(pc: number, minor: boolean): Key {
   return parseKey(keyChoices(minor)[mod(pc, 12)])!;
@@ -143,18 +169,19 @@ export function shiftKey(k: Key, semitones: number): Key {
 /**
  * Key picker entries for a song in `original`'s mode, labelled for the numbering view.
  * Values are always keys in the song's own mode (so picking "D (Bm)" sets the song to Bm);
- * the song's own key keeps its chart spelling. Relative view is ordered by the major key.
+ * the song's own key keeps its chart spelling. Listed A♭ to G (KEY_ORDER); relative view is
+ * ordered by the major key.
  */
 export function keyPickerOptions(original: Key, style: NumberStyle): { value: string; label: string; pc: number }[] {
   const rel = original.minor && style === "relative";
-  return MAJOR_NAMES.map((_, i) => {
+  return KEY_ORDER.map((pc) => {
     let k: Key;
     if (rel) {
-      k = relativeKey(parseKey(MAJOR_NAMES[i])!); // C -> Am, Db -> Bbm, F# -> D#m
+      k = relativeKey(parseKey(MAJOR_NAMES[pc])!); // C -> Am, Db -> Bbm, F# -> D#m
     } else {
-      k = parseKey(keyChoices(original.minor)[i])!;
+      k = parseKey(keyChoices(original.minor)[pc])!;
     }
     if (k.pc === original.pc) k = original;
-    return { value: keyName(k), label: keyPairShort(k, style), pc: k.pc };
+    return { value: keyName(k), label: keyListLabel(keyPairShort(k, style)), pc: k.pc };
   });
 }

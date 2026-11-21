@@ -8,6 +8,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { pretty } from "@/lib/chart/layout";
+import { keyListLabel } from "@/lib/chart/transpose";
 import { flushSync } from "react-dom";
 import MineResults, { matchMine, MineRow, mineDoc, useMineCharts } from "./MineResults";
 import HomeShelves from "./HomeShelves";
@@ -222,7 +224,7 @@ export default function SongSearch() {
     ...(st.f.uploaded ? [{ label: "Uploaded", off: { ...st.f, uploaded: false } }] : []),
     ...(st.f.verified ? [{ label: "Verified only", off: { ...st.f, verified: false } }] : []),
     ...st.f.keys.map((v) => ({
-      label: `Key ${v}`,
+      label: `Key ${pretty(keyListLabel(v))}`,
       off: { ...st.f, keys: st.f.keys.filter((x) => x !== v) },
     })),
     ...st.f.tempos.map((v) => ({

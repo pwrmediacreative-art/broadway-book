@@ -131,7 +131,7 @@ describe("filters", () => {
     const fx = facets(docs);
     expect(fx.tags.slice(0, 2)).toEqual([{ value: "90s", count: 2 }, { value: "country", count: 2 }]);
     expect(fx.feels.map((x) => x.value)).toEqual(["shuffle", "train beat", "two-step"]);
-    expect(fx.keys.map((x) => x.value)).toEqual(["Db", "C#m", "D", "E", "F", "A", "Bb"]);
+    expect(fx.keys.map((x) => x.value)).toEqual(["A", "Bb", "Db", "C#m", "D", "E", "F"]); // A♭ … G order
   });
 });
 

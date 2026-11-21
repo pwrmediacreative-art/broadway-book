@@ -143,7 +143,8 @@ describe("key picker", () => {
 
   it("relative lists major keys first, values stay minor", () => {
     const o = keyPickerOptions(k("Am"), "relative");
-    expect(o[0]).toMatchObject({ value: "Am", label: "C (Am)" });
+    expect(o[0]).toMatchObject({ value: "Fm", label: "Ab (Fm)" });
+    expect(o.find((x) => x.value === "Am")?.label).toBe("C (Am)");
     expect(o.map((x) => x.label)).toContain("Bb (Gm)");
     expect(o.find((x) => x.label === "D (Bm)")?.value).toBe("Bm");
   });

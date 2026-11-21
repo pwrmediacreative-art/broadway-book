@@ -81,7 +81,7 @@ readable at arm's length and usable with a thumb.
 ## Code map
 
 - `lib/chart/` – chart format: `parse.ts` (text → JSON), `serialize.ts` (JSON → text),
-  `transpose.ts` (numbers → chord names, minor/relative renumbering), `view.ts`
+  `transpose.ts` (numbers → chord names, minor/relative renumbering; `KEY_ORDER` = the one A♭→G order every key list uses, F♯ listed as "F♯/G♭" via `keyListLabel`), `view.ts`
   (everything the song page draws), `examples.ts` (seed charts), `chart.test.ts`.
 - `lib/supabase/` – Supabase clients: `server.ts` (anon, cached public reads), `session.ts` (signed-in user,
   `syncRole`), `browser.ts`, `service.ts` (service role, server only, role sync only).

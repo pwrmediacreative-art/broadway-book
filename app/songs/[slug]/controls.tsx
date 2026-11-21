@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   beatsPerBar,
-  keyChoices,
+  allKeysInOrder,
+  keyListLabel,
   keyLongName,
   keyName,
   keyPickerOptions,
@@ -64,9 +65,9 @@ export function DisplayControls({ s, layout }: { s: ChartState; layout?: LayoutA
           <option value="" disabled>
             Pick a key
           </option>
-          {[...keyChoices(false), ...keyChoices(true)].map((k) => (
+          {allKeysInOrder().map((k) => (
             <option key={k} value={k}>
-              {pretty(k)}
+              {pretty(keyListLabel(k))}
             </option>
           ))}
         </select>
