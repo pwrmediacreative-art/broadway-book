@@ -28,10 +28,21 @@ Backup: `~/dev/_audit/backups/broadway-book-2026-11-30/` (CLAUDE.md, FIX_LATER.m
 **Strategy:** the plan is right for the product but stuck at the launch step: 18 features built, 0 players.
 Kill line not hit (the app has never been shown to players). Recommend: freeze new features until 25 players.
 
-**Trials started:** none. Every candidate needs a code change, and CLAUDE.md requires an OK first. Proposed to Pierce:
-1. Visitor counting (Vercel Web Analytics). Needed as a data source, not judged.
-2. Sitemap + robots so Google lists every chart page. Baseline: 0 search visitors (unknown until 1 is on).
-3. Bold one: an "invite your band" launch: 20 most-played songs Verified, then hand the link to 3 bands.
+**Changes made (Pierce OK'd in chat):**
+- Visitor counting: Vercel Web Analytics in the root layout (commit 581b005). A data source, not a trial.
+  Checked live: the counter script loads on chart pages.
+- **Trial 1, sitemap + robots** (commit 581b005, live 2026-11-30): `/sitemap.xml` lists 2,366 pages,
+  `/robots.txt` keeps admin/private/share-link pages out. Baseline: 0 visits from Google (no counting before today).
+  Judge on 2026-12-14 in Vercel Analytics > Referrers (google.com). Keep if Google sends any visits
+  to chart pages; with no players yet, "it happened" is the bar (SUCCESS.md trial window).
+- Removed 34 old worktree folders (merged, no unsaved work; ~5.8 GB). Branches kept. Kept 2 with unsaved files:
+  `broadway-book-wt/step-ai-reading-handwritten` (untracked `scripts/ai-bakeoff.ts`) and `.claude/worktrees/zealous-dhawan-e1501a`.
+- Committed `docs/autopilot/` and `.impeccable/config.json` after checking every screenshot: test accounts
+  and placeholder lyrics only, no emails.
+
+**Waiting on Pierce:**
+- Own sign-in email sender (e.g. Resend, free): answered "not yet" 2026-11-30. Needed before inviting players.
+- Bold trial, not started: "invite your band": owners verify the 20 songs they play most, then hand the link to 3 bands.
 
 **60-day check:** no kept changes yet.
 
