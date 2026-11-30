@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Q4 flags view mockups</title>
+<style>
+  :root {
+    --stage-black:#000; --house-black:#0a0a0b; --chart-white:#f5f5f4; --cue-gray:#a8a29e;
+    --charcoal:#18181b; --rule:#3f3f46; --amber:#fbbf24; --red:#fca5a5;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#202024; color:var(--chart-white); font:16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; padding:24px 16px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .intro { color:var(--cue-gray); margin:0 0 20px; max-width:900px; }
+  .row { display:flex; gap:24px; flex-wrap:wrap; align-items:flex-start; }
+  .opt { width:375px; max-width:100%; }
+  .opt h2 { font-size:20px; margin:0 0 4px; color:var(--amber); }
+  .opt p.why { color:var(--cue-gray); margin:0 0 10px; min-height:66px; font-size:15px; }
+  .phone { width:375px; max-width:100%; height:740px; overflow:hidden; background:var(--house-black); border:1px solid var(--rule); }
+  .top { display:flex; align-items:center; gap:8px; height:48px; padding:0 12px; border-bottom:1px solid var(--rule); color:var(--cue-gray); font-size:16px; }
+  .top b { color:var(--chart-white); font-size:20px; }
+  .pad { padding:12px 16px; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 12px; }
+  .chip { min-height:44px; display:inline-flex; align-items:center; padding:0 14px; border:1px solid var(--rule); background:var(--charcoal); font-size:16px; }
+  .chip.on { border-color:var(--amber); color:var(--amber); }
+  .song { border-top:1px solid var(--rule); padding:10px 0 6px; }
+  .song h3 { margin:0; font-size:20px; display:flex; justify-content:space-between; gap:8px; }
+  .song h3 small { color:var(--cue-gray); font-weight:400; font-size:15px; white-space:nowrap; }
+  .song .artist { color:var(--cue-gray); font-size:15px; margin-bottom:6px; }
+  .item { display:flex; gap:10px; align-items:flex-start; min-height:48px; padding:8px 10px; background:var(--charcoal); border:1px solid var(--rule); margin:6px 0; }
+  .item .where { font-family:"Geist Mono", ui-monospace, monospace; font-weight:700; color:var(--amber); white-space:nowrap; font-size:17px; }
+  .item .what { flex:1; font-size:16px; }
+  .item .what span { display:block; color:var(--cue-gray); font-size:14px; }
+  .item .go { color:var(--cue-gray); font-size:22px; line-height:1; }
+  .mine .where { color:var(--chart-white); }
+  .label { color:var(--cue-gray); font-size:14px; text-transform:uppercase; letter-spacing:.04em; margin:14px 0 4px; }
+  select { width:100%; min-height:48px; background:var(--charcoal); color:var(--chart-white); border:1px solid var(--rule); font-size:17px; padding:0 10px; margin-bottom:10px; }
+  .num { color:var(--cue-gray); font-family:"Geist Mono", ui-monospace, monospace; width:22px; display:inline-block; }
+  .count { color:var(--cue-gray); font-size:15px; margin:0 0 8px; }
+</style>
+</head>
+<body>
+<h1>Q4: another way to see my flags</h1>
+<p class="intro">One list of everything you've marked: press-and-hold bar flags plus your "Just for me" chart versions, grouped by song. Tap a flag to open the song at that bar; tap "Your version" to open your version. The three options differ only in how songs are ordered and filtered. Pick A, B or C (e.g. "Q4 flags option B"). Sample data, 375px phone width.</p>
+
+<div class="row">
+
+<div class="opt">
+  <h2>A. By song, A–Z</h2>
+  <p class="why">A "My notes" page (from Profile and the song page's My flags). Songs A–Z, like the library. Best for "what did I note on this song?"</p>
+  <div class="phone">
+    <div class="top">← <b>My notes</b></div>
+    <div class="pad">
+      <p class="count">9 flags · 2 versions · 5 songs</p>
+      <div class="song"><h3>Beer For My Horses <small>2 flags</small></h3><div class="artist">Toby Keith</div>
+        <div class="item"><span class="where">V2 · 3</span><span class="what">4/1 <span>"push into the turnaround"</span></span><span class="go">›</span></div>
+        <div class="item"><span class="where">C · 6</span><span class="what">5 <span>no note</span></span><span class="go">›</span></div>
+      </div>
+      <div class="song"><h3>Chicken Fried <small>1 flag · version</small></h3><div class="artist">Zac Brown Band</div>
+        <div class="item mine"><span class="where">✎</span><span class="what">Your version <span>edited Nov 12 · 2 bars changed</span></span><span class="go">›</span></div>
+        <div class="item"><span class="where">B · 1</span><span class="what">6- <span>"band stops here"</span></span><span class="go">›</span></div>
+      </div>
+      <div class="song"><h3>Friends In Low Places <small>3 flags</small></h3><div class="artist">Garth Brooks</div>
+        <div class="item"><span class="where">I · 2</span><span class="what">^4 <span>"diamond, let ring"</span></span><span class="go">›</span></div>
+        <div class="item"><span class="where">V · 7</span><span class="what">5 <span>no note</span></span><span class="go">›</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="opt">
+  <h2>B. Most recent first, with filters</h2>
+  <p class="why">Same groups, but the song you flagged last comes first, with quick filters. Best right after a set: "what did I mark tonight?"</p>
+  <div class="phone">
+    <div class="top">← <b>My notes</b></div>
+    <div class="pad">
+      <div class="chips"><span class="chip on">All</span><span class="chip">Flags</span><span class="chip">My versions</span></div>
+      <div class="label">Today</div>
+      <div class="song"><h3>Friends In Low Places <small>9:41 pm</small></h3><div class="artist">Garth Brooks</div>
+        <div class="item"><span class="where">I · 2</span><span class="what">^4 <span>"diamond, let ring"</span></span><span class="go">›</span></div>
+        <div class="item"><span class="where">V · 7</span><span class="what">5 <span>no note</span></span><span class="go">›</span></div>
+      </div>
+      <div class="song"><h3>Beer For My Horses <small>9:12 pm</small></h3><div class="artist">Toby Keith</div>
+        <div class="item"><span class="where">V2 · 3</span><span class="what">4/1 <span>"push into the turnaround"</span></span><span class="go">›</span></div>
+      </div>
+      <div class="label">Nov 12</div>
+      <div class="song"><h3>Chicken Fried <small>Nov 12</small></h3><div class="artist">Zac Brown Band</div>
+        <div class="item mine"><span class="where">✎</span><span class="what">Your version <span>2 bars changed</span></span><span class="go">›</span></div>
+        <div class="item"><span class="where">B · 1</span><span class="what">6- <span>"band stops here"</span></span><span class="go">›</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="opt">
+  <h2>C. In setlist order</h2>
+  <p class="why">Pick a setlist and see its songs in play order with their flags, then everything else below. Best for prepping a gig.</p>
+  <div class="phone">
+    <div class="top">← <b>My notes</b></div>
+    <div class="pad">
+      <select aria-label="Setlist"><option>Fri, Nov 20 · Tootsie's 2pm</option><option>All songs (A–Z)</option></select>
+      <div class="song"><h3><span><span class="num">3</span>Chicken Fried</span> <small>1 flag · version</small></h3><div class="artist">Zac Brown Band</div>
+        <div class="item mine"><span class="where">✎</span><span class="what">Your version <span>2 bars changed</span></span><span class="go">›</span></div>
+        <div class="item"><span class="where">B · 1</span><span class="what">6- <span>"band stops here"</span></span><span class="go">›</span></div>
+      </div>
+      <div class="song"><h3><span><span class="num">7</span>Friends In Low Places</span> <small>2 flags</small></h3><div class="artist">Garth Brooks</div>
+        <div class="item"><span class="where">I · 2</span><span class="what">^4 <span>"diamond, let ring"</span></span><span class="go">›</span></div>
+      </div>
+      <p class="count">Songs 1, 2, 4–6, 8–14 have no flags.</p>
+      <div class="label">Not in this setlist</div>
+      <div class="song"><h3>Beer For My Horses <small>2 flags</small></h3><div class="artist">Toby Keith</div></div>
+    </div>
+  </div>
+</div>
+
+</div>
+</body>
+</html>

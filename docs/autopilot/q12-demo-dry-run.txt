@@ -1,0 +1,40 @@
+DRY RUN: remove demo songs (is_example = true)
+Run at 2026-11-17T03:53:52.122Z against ckuponmtygfypnkggwlz.supabase.co
+Songs in the database: 2479; demo songs: 3; real songs untouched: 2476
+
+Demo songs:
+  - lower-broadway-shuffle  "Lower Broadway Shuffle" by Broadway Book (demo)  [published]  id fee5e54c-0b81-41ae-b87b-7b61ee79db44
+  - printers-alley-blues  "Printers Alley Blues" by Broadway Book (demo)  [published]  id 16ede05c-5b5b-4e4a-962d-4e1cb5991140
+  - wagon-wheel  "Wagon Wheel" by Old Crow Medicine Show  [published]  id 0a1a2dfe-6d92-4680-8a8e-9c7d807e12c6
+
+Rows that go with them:
+  revisions                      3  deleted
+  setlist_items                  0  deleted
+  proposals                      0  deleted
+  notifications                  0  deleted
+  personal_chart_versions        0  deleted
+  personal_flags                 0  deleted
+  chart_flags                    0  deleted
+  chart_confirmations            0  deleted
+  review_claims                  0  deleted
+  review_drafts                  0  deleted
+  review_log                     0  deleted
+  verification_log               0  deleted
+  auto_approvals                 0  deleted
+  approved_as_is                 0  deleted
+  uploads                        0  deleted
+  song_slug_redirects            0  deleted
+  song_renames                   0  deleted
+  rename_proposals               0  deleted
+  lyrics_hidden                  0  deleted
+  lyrics_picks                   0  deleted
+  lyrics_log                     0  deleted
+  import_files                   0  kept, song_id cleared
+  votes (via proposals)          0  deleted
+  reports (via proposals)        0  deleted
+  notifications (via proposals)     0  deleted
+  ai_readings (via revisions)     0  kept, revision_id cleared
+
+Setlists that contain demo songs: 0
+
+Dry run only. Nothing was deleted. Run with --apply to delete exactly the songs above.

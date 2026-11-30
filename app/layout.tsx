@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Analytics } from "@vercel/analytics/next";
 import { Atkinson_Hyperlegible, Geist, Geist_Mono, Inter, JetBrains_Mono } from "next/font/google";
 import { Suspense, ViewTransition } from "react";
 import "./globals.css";
@@ -65,6 +66,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <ViewTransition default="none" update={{ "bb-tab": "bb-tab-fade", default: "none" }}>
           {children}
         </ViewTransition>
+        {/* Visitor counts (Vercel Web Analytics: no cookies, no personal data). */}
+        <Suspense fallback={null}>
+          <Analytics />
+        </Suspense>
       </body>
     </html>
   );
