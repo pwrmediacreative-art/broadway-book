@@ -171,3 +171,6 @@ Smaller issues found along the way. One line each. Blockers never go here.
 - Q18 lyrics: the per-song Lyrics on/off still changes offline (device copy, sent up on the next sync) rather than showing OFFLINE_MSG; deliberate, like Numbers/Chords, but differs from the "writes disabled offline" rule.
 - Key order: home song rows (`SongRow.tsx`) show the key as plain text ("Ab", "F#") instead of A♭ / F♯ like the pickers and chips; spelling only, the order is right.
 - Key order: the Make a chart key dropdown and the setlist key picker were checked by tests only, not on the live site (both need sign-in).
+- Chords on words: saving after taking a shared (3-agree) chord pin off a line doesn't record "no pin" for that line, so the shared pin comes back for that player after a reload; saving also counts the shared pins the player kept as their own votes (same as line moves).
+- Chords on words: LRCLIB records seen so far have no word stamps, so every placement is the syllable-pace guess until players fix it; Music.AI word timing is the paid next step (co-founder item).
+- Chords on words: in Adjust (Both) the 44px chord and word buttons make the sheet much taller than when reading; fine for now, maybe tighter on desktop.

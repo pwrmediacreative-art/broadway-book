@@ -1,8 +1,9 @@
 "use client";
 
-import { Fragment, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import {
   barScale,
+  beatsPerBar,
   layoutRow,
   pretty,
   splitQuality,
@@ -14,8 +15,8 @@ import {
   type Hairpin,
   type Note,
 } from "@/lib/chart";
-import { rowKey, splitWords, type Placed } from "@/lib/lyrics/place";
-import { sheetRow } from "@/lib/lyrics/sheet";
+import { chordId, rowKey, type ChordPins, type Placed } from "@/lib/lyrics/place";
+import { sheetRow, type ChordRef } from "@/lib/lyrics/sheet";
 
 // Every size below is in em, relative to the chart's font size, so the whole chart
 // scales together (song page: fixed size; stage mode: auto-fit or the player's size).
@@ -393,11 +394,11 @@ export default function Chart({
                       </button>
                     );
                   })
-                : lyrics?.adjust
+                : lyrics?.adjust && lyrics.mode === "only"
                   ? adjustLyrics(i, s.rows, lyrics, lyrics.adjust, (line, key) => <Line key={key} line={line} chords={chords} bars={bars} paper={paper} />)
                   : lyrics?.mode === "only"
                   ? wordsOnly(i, s.rows, s.repeat, lyrics)
-                  : ((lyrics && sheetLyrics(i, s.rows, s.repeat, s.label.replace(/ x\d+$/, ""), lyrics, chords, bars)) ??
+                  : ((lyrics && sheetLyrics(i, s.rows, s.repeat, s.label.replace(/ x\d+$/, ""), lyrics, chords, bars, beatsPerBar(view.meta.time))) ??
                     s.rows.flatMap((row, j) =>
                       layoutRow(row).map((line, k) => <Line key={`${j}-${k}`} line={line} chords={chords} bars={bars} paper={paper} />),
                     ))}
@@ -415,16 +416,18 @@ export interface ChartLyrics {
   /** sheet: each lyric line with the numbers above the words (Both, like a chord sheet);
    *  only: words alone, section by section (Lyrics view). Never in Full song. */
   mode: "sheet" | "only";
+  /** Both: chords a player (or everyone) put on a word, line → (chord id → word). */
+  pins?: ChordPins;
   /** "Adjust lyrics": tap a line to pick it, drag it onto another bar row to move it. */
   adjust?: {
     selected: number | null;
     pick: (line: number) => void;
     drop: (line: number, rowKey: string) => void;
-    /** Both / Scrolling: drag a word to another bar of its row, or tap it for ◀ ▶. */
-    words?: {
-      selected: { line: number; word: number } | null;
-      pick: (line: number, word: number) => void;
-      move: (line: number, word: number, bar: number) => void;
+    /** Both: tap a number, then the word it lands on (the chord is numbered in its row). */
+    chords?: {
+      selected: { row: string; pass: number; chord: number } | null;
+      pick: (row: string, pass: number, chord: number) => void;
+      place: (line: number, word: number) => void;
     };
   };
 }
@@ -461,8 +464,8 @@ function wordsOnly(section: number, rows: CellView[][], repeat: number, lyrics: 
   ];
 }
 
-/** "Adjust lyrics": a section's grid lines, each bar row with its lyric lines under it to drag
- *  (and, in Both, each line's words in one box per bar). */
+/** "Adjust lyrics" (Lyrics view): a section's grid lines, each bar row with its lyric lines
+ *  under it to drag. */
 function adjustLyrics(
   section: number,
   rows: CellView[][],
@@ -491,10 +494,7 @@ function adjustLyrics(
           {placed.length > 0 && (
             <div className={`${LYRIC} flex flex-col gap-1`}>
               {placed.map((p) => (
-                <Fragment key={p.line}>
-                  <AdjustLine p={p} adjust={adjust} />
-                  {adjust.words && <AdjustWords p={p} cols={l.bars.length} words={adjust.words} />}
-                </Fragment>
+                <AdjustLine key={p.line} p={p} adjust={adjust} />
               ))}
             </div>
           )}
@@ -520,16 +520,109 @@ function SheetBar({ x, chords, bars }: { x: GridLine["bars"][number]; chords: bo
   );
 }
 
+type SheetFix = NonNullable<NonNullable<ChartLyrics["adjust"]>["chords"]>;
+
 /**
- * Both, like a chord sheet (lib/lyrics/sheet): each lyric line with the numbers written above
- * the word where each bar starts; bars nobody sings over on a numbers-only line of their own. A
- * repeated section is written out once per pass with that pass's words. null = the section has
- * no words at all (the caller draws its normal chart rows).
+ * Chords written over one spot of the Both view. Chords of one bar that sit together are drawn
+ * as that bar (split bars boxed, repeat signs kept); a chord alone from a split bar is drawn on
+ * its own. In "Adjust lyrics" each chord is a button: tap it, then the word it lands on.
  */
-function sheetLyrics(section: number, rows: CellView[][], repeat: number, label: string, lyrics: ChartLyrics, chords: boolean, bars: BarIds): ReactNode[] | null {
+function SheetChords({
+  list,
+  l,
+  at,
+  pass,
+  chords,
+  bars,
+  fix,
+}: {
+  list: readonly ChordRef[];
+  l: GridLine;
+  at: string;
+  pass: number;
+  chords: boolean;
+  bars: BarIds;
+  fix?: SheetFix;
+}) {
+  // Group by bar, keeping order.
+  const groups: { bar: number; ks: number[] }[] = [];
+  for (const c of list) {
+    const g = groups.at(-1);
+    if (g && g.bar === c.bar) g.ks.push(c.k);
+    else groups.push({ bar: c.bar, ks: [c.k] });
+  }
+  return (
+    <span className="inline-flex flex-wrap items-end gap-x-[0.4em]">
+      {groups.map(({ bar, ks }) => {
+        const x = l.bars[bar];
+        if (!x) return null;
+        const id = bars?.ids.get(x.cell);
+        const hold = !fix && bars?.hold && id ? bars.hold : undefined;
+        const whole = ks.length === x.cell.beats.length;
+        if (!fix && whole) return <SheetBar key={bar} x={x} chords={chords} bars={bars} />;
+        return (
+          <span key={bar} className="inline-flex items-end gap-[0.08em]">
+            {x.open && ks[0] === 0 && <RepeatMark end={false} />}
+            {ks.map((k) => {
+              const b = x.cell.beats[k];
+              if (!b) return null;
+              const spot = hold && id ? { id: `${id}.${k}`, hold } : null;
+              const beat = (
+                // Sized as a bar of its own: it has its own word, so no need to share the room.
+                <span style={{ fontSize: `${barScale({ ...x.cell, beats: [b] }, chords)}em` }}>
+                  <Beat b={b} chords={chords} marks={false} spot={spot} />
+                </span>
+              );
+              if (!fix) return <span key={k}>{beat}</span>;
+              const c = chordId(bar, k);
+              const on = fix.selected?.row === at && fix.selected.pass === pass && fix.selected.chord === c;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  data-sheet-chord={c}
+                  aria-pressed={on}
+                  aria-label="Move this chord: tap it, then the word it lands on"
+                  onClick={() => fix.pick(at, pass, c)}
+                  className={`min-h-11 min-w-11 rounded-bb-control px-[0.1em] text-left ${
+                    on ? "bg-bb-downbeat-amber/25 outline outline-[0.06em] outline-bb-downbeat-amber" : "outline outline-[0.04em] outline-bb-chart-white/30"
+                  }`}
+                >
+                  {beat}
+                </button>
+              );
+            })}
+            {x.close !== null && ks.at(-1) === x.cell.beats.length - 1 && <RepeatMark end />}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/**
+ * Both, like a chord sheet (lib/lyrics/sheet): each lyric line with every chord written above
+ * the word sung when it changes; chords nobody sings over on a numbers-only line of their own.
+ * A repeated section is written out once per pass with that pass's words. null = the section
+ * has no words at all (the caller draws its normal chart rows). In "Adjust lyrics" the chords
+ * and words are buttons: tap a chord, then the word it lands on; tap a word to pick its line
+ * for ▲ ▼.
+ */
+function sheetLyrics(
+  section: number,
+  rows: CellView[][],
+  repeat: number,
+  label: string,
+  lyrics: ChartLyrics,
+  chords: boolean,
+  bars: BarIds,
+  bpb: number,
+): ReactNode[] | null {
   const prefix = `${section}.`;
   const sung = [...lyrics.rows].some(([k, list]) => k.startsWith(prefix) && list.length);
   if (!sung) return null;
+  const adjust = lyrics.adjust;
+  const fix = adjust?.chords;
   const out: ReactNode[] = [];
   for (let p = 0; p < Math.max(1, repeat); p++) {
     if (p > 0) {
@@ -554,20 +647,50 @@ function sheetLyrics(section: number, rows: CellView[][], repeat: number, label:
         if (!l.bars.length) return;
         const at = rowKey(section, r++);
         const placed = (lyrics.rows.get(at) ?? []).filter((x) => x.pass === p);
-        sheetRow(l.bars.length, placed).forEach((item, i) =>
+        const head = (list: readonly ChordRef[]) => <SheetChords list={list} l={l} at={at} pass={p} chords={chords} bars={bars} fix={fix} />;
+        const lines = sheetRow(
+          l.bars.map((x) => x.cell.beats.length),
+          bpb,
+          placed,
+          lyrics.pins,
+        );
+        lines.forEach((item, i) =>
           out.push(
             item.kind === "bars" ? (
               <div key={`${key}-${i}`} data-lyric-row={at} className={`${SHEET} flex flex-wrap items-end gap-x-[0.9em]`}>
-                {item.bars.map((b) => (
-                  <SheetBar key={b} x={l.bars[b]} chords={chords} bars={bars} />
-                ))}
+                {head(item.chords)}
               </div>
             ) : (
-              <div key={`${key}-${i}`} data-lyric-row={at} className={`${SHEET} flex flex-wrap items-end gap-x-[0.45em] gap-y-[0.25em]`}>
+              <div
+                key={`${key}-${i}`}
+                data-lyric-row={at}
+                data-sheet-line={item.line}
+                className={`${SHEET} flex flex-wrap items-end gap-x-[0.35em] gap-y-[0.25em] ${
+                  adjust?.selected === item.line ? "rounded-bb-control bg-bb-downbeat-amber/15" : ""
+                }`}
+              >
                 {item.segs.map((sg, n) => (
                   <span key={n} className="flex min-w-0 max-w-full flex-col">
-                    <span className="min-h-[1.1em]">{sg.bar !== null && l.bars[sg.bar] && <SheetBar x={l.bars[sg.bar]} chords={chords} bars={bars} />}</span>
-                    <span className="break-words font-bb-ui font-normal text-bb-chart-white">{sg.text || "\u00a0"}</span>
+                    <span className="min-h-[1.1em]">{sg.chords.length > 0 && head(sg.chords)}</span>
+                    <span className="break-words font-bb-ui font-normal text-bb-chart-white">
+                      {!adjust
+                        ? sg.words.map((w) => w.text).join(" ") || " "
+                        : sg.words.length
+                          ? sg.words.map((w, wi) => (
+                              <button
+                                key={w.word}
+                                type="button"
+                                data-sheet-word={`${w.line}.${w.word}`}
+                                onClick={() =>
+                                  fix?.selected && fix.selected.row === at && fix.selected.pass === p ? fix.place(w.line, w.word) : adjust.pick(w.line)
+                                }
+                                className={`min-h-11 rounded-bb-control px-[0.1em] text-left underline decoration-bb-chart-white/30 decoration-[0.04em] underline-offset-[0.2em] ${wi ? "ml-[0.25em]" : ""}`}
+                              >
+                                {w.text}
+                              </button>
+                            ))
+                          : " "}
+                    </span>
                   </span>
                 ))}
               </div>
@@ -658,116 +781,5 @@ function AdjustLine({ p, adjust }: { p: Placed; adjust: NonNullable<ChartLyrics[
       </span>
       <span className="min-w-0 break-words">{p.text}</span>
     </button>
-  );
-}
-
-/** A line's words in "Adjust lyrics" (Both / Scrolling): one box per bar of its row, each word in
- *  the bar it's sung in. Drag a word to another box, tap it for ◀ ▶, or use the arrow keys. Words
- *  stay in their own row; the ones around a moved word move along (lib/lyrics/place moveWord). */
-function AdjustWords({
-  p,
-  cols,
-  words,
-}: {
-  p: Placed;
-  cols: number;
-  words: NonNullable<NonNullable<ChartLyrics["adjust"]>["words"]>;
-}) {
-  const list = splitWords(p.text);
-  const grid = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ id: number; x: number; y: number; moved: boolean; word: number; over: number | null } | null>(null);
-  const [shift, setShift] = useState<{ word: number; x: number; y: number } | null>(null);
-  const [over, setOver] = useState<number | null>(null);
-  const barAt = (x: number) => {
-    const cells = grid.current?.querySelectorAll<HTMLElement>("[data-word-bar]") ?? [];
-    for (const c of cells) {
-      const b = c.getBoundingClientRect();
-      if (x >= b.left && x <= b.right) return Number(c.dataset.wordBar);
-    }
-    return null;
-  };
-  const end = () => {
-    drag.current = null;
-    setShift(null);
-    setOver(null);
-  };
-  return (
-    <div ref={grid} className="grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, cols)}, minmax(0, 1fr))` }}>
-      {Array.from({ length: cols }, (_, bar) => (
-        <div
-          key={bar}
-          data-word-bar={bar}
-          className={`flex min-h-11 min-w-0 flex-wrap content-start gap-1 border border-dashed p-0.5 ${
-            over === bar ? "border-bb-downbeat-amber bg-bb-downbeat-amber/15" : "border-bb-rule-gray"
-          }`}
-        >
-          {list.map((w, i) => {
-            if ((p.wordBar[i] ?? 0) !== bar) return null;
-            const picked = words.selected?.line === p.line && words.selected.word === i;
-            const moving = shift?.word === i;
-            return (
-              <button
-                key={i}
-                type="button"
-                aria-pressed={picked}
-                aria-label={`Word ${i + 1} of line ${p.line + 1}, bar ${bar + 1}${picked ? ", picked" : ""}`}
-                className={`relative min-h-11 min-w-0 touch-none select-none break-all border px-1.5 text-left text-bb-chart-white ${
-                  picked ? "border-bb-downbeat-amber bg-bb-downbeat-amber/15" : "border-bb-rule-gray bg-bb-case-charcoal"
-                } ${moving ? "z-30" : ""}`}
-                style={moving ? { transform: `translate(${shift.x}px, ${shift.y}px)` } : undefined}
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  if (e.button !== 0) return;
-                  try {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                  } catch {
-                    // pointer already gone
-                  }
-                  drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, word: i, over: null };
-                }}
-                onPointerMove={(e) => {
-                  const d = drag.current;
-                  if (!d || d.id !== e.pointerId) return;
-                  e.stopPropagation();
-                  const x = e.clientX - d.x;
-                  const y = e.clientY - d.y;
-                  if (!d.moved && Math.hypot(x, y) < 8) return;
-                  d.moved = true;
-                  setShift({ word: i, x, y });
-                  d.over = barAt(e.clientX);
-                  setOver(d.over);
-                }}
-                onPointerUp={(e) => {
-                  e.stopPropagation();
-                  const d = drag.current;
-                  end();
-                  if (!d) return;
-                  if (!d.moved) words.pick(p.line, i);
-                  else if (d.over != null && d.over !== bar) words.move(p.line, i, d.over);
-                }}
-                onPointerCancel={(e) => {
-                  e.stopPropagation();
-                  end();
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (e.detail === 0) words.pick(p.line, i); // keyboard (Enter / Space)
-                }}
-                onKeyDown={(e) => {
-                  const d = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
-                  if (!d) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  const to = bar + d;
-                  if (to >= 0 && to < cols) words.move(p.line, i, to);
-                }}
-              >
-                {w}
-              </button>
-            );
-          })}
-        </div>
-      ))}
-    </div>
   );
 }

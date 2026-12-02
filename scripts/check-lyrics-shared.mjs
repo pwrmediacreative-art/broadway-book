@@ -1,6 +1,6 @@
 // Blocker check for shared lyric placements (lyrics views, part 2) against the real database:
-// word moves are saved as numbers only, and lyrics_shared() gives everyone a line's row or a
-// word's bar once 3 signed-in players agree (an admin counts as 3; tied choices: the latest
+// chord pins ([line, chord, word]) are saved as numbers only, and lyrics_shared() gives everyone a
+// line's row or the word a chord lands on once 3 signed-in players agree (an admin counts as 3; tied choices: the latest
 // wins), for the lyrics record they were made on only, without saying who placed what.
 // Uses throwaway users and songs, and puts the audience setting back the way it found it.
 // Run: npm run check:lyrics-shared   (needs SUPABASE_SERVICE_ROLE_KEY)
@@ -72,19 +72,19 @@ try {
   await setAudience(2);
 
   // --- Word moves: numbers only, checked by the database -----------------------------------
-  ok(await save(P1, [], [0, 1, 2, 0, 3, 3, 4, 0, 1]), "a player saves word moves");
+  ok(await save(P1, [], [0, 1, 2, 0, 3, 3, 4, 0, 1]), "a player saves chord pins");
   const m = (await P1.db.rpc("lyrics_mine", { p_slug: slug })).data?.[0];
   truthy(same(m?.word_bars, [0, 1, 2, 0, 3, 3, 4, 0, 1]), "lyrics_mine gives them back");
-  refused(await save(P1, [], [0, 1]), "refused: not 3 numbers per word");
-  refused(await save(P1, [], [0, 1, 64]), "refused: bar past 63");
-  refused(await save(P1, [], [0, 200, 1]), "refused: word past 199");
+  refused(await save(P1, [], [0, 1]), "refused: not 3 numbers per pin");
+  refused(await save(P1, [], [0, 1, 64]), "refused: word past 63");
+  refused(await save(P1, [], [0, 200, 1]), "refused: chord past 199");
   refused(await save(P1, [], [500, 0, 1]), "refused: line past 499");
-  refused(await save(P1, [], [0, 2, 1, 0, 1, 1]), "refused: words out of order");
-  refused(await save(P1, [], [0, 1, 1, 0, 1, 2]), "refused: the same word twice");
+  refused(await save(P1, [], [0, 2, 1, 0, 1, 1]), "refused: pins out of order");
+  refused(await save(P1, [], [0, 1, 1, 0, 1, 2]), "refused: the same chord twice");
   refused(await save(P1, [], Array.from({ length: 3003 }, (_, i) => [Math.floor(i / 300), Math.floor(i / 3) % 100, 0][i % 3])), "refused: too many");
   ok(
     await P1.db.rpc("lyrics_save_mine", { p_song: songId, p_shown: true, p_placements: [], p_lrclib_id: REC, p_at: new Date((tick += 60_000)).toISOString() }),
-    "the older call without word moves still works",
+    "the older call without chord pins still works",
   );
   truthy(same((await P1.db.rpc("lyrics_mine", { p_slug: slug })).data?.[0]?.word_bars, []), "and saves none");
   await P1.db.from("lyrics_song_prefs").update({ word_bars: [0, 0, 0] }).eq("song_id", songId);
@@ -92,7 +92,7 @@ try {
 
   // --- Three players agree -----------------------------------------------------------------
   const line0 = [0, 777, 0, 3]; // line 0 → label 777, 1st section with it, bar row 3
-  ok(await save(P1, line0, [0, 1, 2]), "player 1 moves line 0 and word 1");
+  ok(await save(P1, line0, [0, 1, 2]), "player 1 moves line 0 and puts chord 1 on word 2");
   ok(await save(P2, line0, [0, 1, 2]), "player 2 agrees");
   let sh = await shared(P1.db);
   truthy(same(sh?.placements, []) && same(sh?.word_bars, []), "two players: no shared default yet");
@@ -104,11 +104,11 @@ try {
   truthy(same(sh?.placements, []) && same(sh?.word_bars, []), "another lyrics record starts over");
 
   // --- Admin counts as 3, latest of tied choices wins, then players out-vote -----------------
-  ok(await save(A, [0, 777, 0, 3, 1, 777, 0, 5], [0, 1, 3]), "admin puts word 1 in bar 3 and moves line 1");
+  ok(await save(A, [0, 777, 0, 3, 1, 777, 0, 5], [0, 1, 3]), "admin puts chord 1 on word 3 and moves line 1");
   sh = await shared(P1.db);
   truthy(same(sh?.word_bars, [0, 1, 3]), "tie (3 players vs an admin): the latest wins");
   truthy(same(sh?.placements, [0, 777, 0, 3, 1, 777, 0, 5]), "an admin's line move applies at once");
-  ok(await save(P4, line0, [0, 1, 2]), "a 4th player picks bar 2");
+  ok(await save(P4, line0, [0, 1, 2]), "a 4th player picks word 2");
   truthy(same((await shared(P1.db))?.word_bars, [0, 1, 2]), "4 votes beat the admin's 3");
 
   // --- Who may ask -------------------------------------------------------------------------

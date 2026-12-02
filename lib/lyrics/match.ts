@@ -53,7 +53,7 @@ export function lrcToPlain(lrc: string): string {
   return lrc
     .split(/\r?\n/)
     .filter((l) => !/^\[(ar|ti|al|by|offset|length|re|ve):/i.test(l.trim()))
-    .map((l) => l.replace(/\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/g, "").trim())
+    .map((l) => l.replace(/\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/g, "").replace(WORD_STAMP, "").replace(/\s+/g, " ").trim())
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -71,12 +71,37 @@ export function lyricsText(r: LyricsRecord): string | null {
 export interface LyricLine {
   t: number | null;
   text: string;
+  w?: number[]; // word-timed (enhanced LRC) lyrics only: seconds into the song each word starts
 }
 /** Most lines a song's lyrics are cut to (placements store line numbers 0..MAX_LINES-1). */
 export const MAX_LINES = 500;
 
 const LRC_META = /^\[(ar|ti|al|by|offset|length|re|ve):/i;
 const LRC_STAMP = /\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+// Enhanced LRC: a time before each word, "<00:12.34> word <00:12.80> word".
+const WORD_STAMP = /<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>/g;
+const secs = (m: RegExpMatchArray) => Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(`0.${m[3]}`) : 0);
+
+/** Word times from an enhanced LRC line (text still holding its <mm:ss> stamps), or undefined
+ *  when not every word has one. */
+export function wordTimes(raw: string): number[] | undefined {
+  if (!WORD_STAMP.test(raw)) return undefined;
+  WORD_STAMP.lastIndex = 0;
+  const out: number[] = [];
+  let last: number | null = null;
+  for (const part of raw.split(/(<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>)/)) {
+    const m = /^<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>$/.exec(part);
+    if (m) {
+      last = secs(m);
+      continue;
+    }
+    const n = part.split(/\s+/).filter(Boolean).length;
+    if (n && last === null) return undefined;
+    for (let i = 0; i < n; i++) out.push(last!);
+    last = null;
+  }
+  return out.length ? out : undefined;
+}
 
 /** Synced (LRC) lyrics -> lines in time order. A line with two stamps is sung twice; empty
  *  stamped lines (instrumental breaks) are dropped. */
@@ -87,10 +112,13 @@ export function lrcLines(lrc: string): LyricLine[] {
     const l = raw.trim();
     if (!l || LRC_META.test(l)) continue;
     const times = [...l.matchAll(LRC_STAMP)].map((m) => Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(`0.${m[3]}`) : 0));
-    const text = l.replace(LRC_STAMP, "").trim();
+    const body = l.replace(LRC_STAMP, "");
+    const text = body.replace(WORD_STAMP, "").replace(/\s+/g, " ").trim();
     if (!text) continue;
     if (!times.length) times.push(last);
-    for (const t of times) out.push({ t, text });
+    const w = wordTimes(body);
+    // A line sung twice (two stamps) keeps word times only for the time they were written for.
+    for (const t of times) out.push(w && times.length === 1 ? { t, text, w } : { t, text });
     last = times.at(-1)!;
   }
   return out.sort((a, b) => a.t! - b.t!).slice(0, MAX_LINES);

@@ -1,68 +1,126 @@
-// "Both" view, laid out like a chord sheet: each lyric line with the numbers written above the
-// word where each bar starts. Pure: no network, no storage, never stores text.
+// "Both" view, laid out like a chord sheet: each lyric line with every chord written above the
+// word sung when it changes. Pure: no network, no storage, never stores text.
 //
-// One bar row at a time (4 bars a row), for one pass through its section:
-// * a lyric line takes every bar from its first word's bar to its last word's bar; each bar puts
-//   its numbers over the words that start in it (a bar inside the line where no word starts shows
-//   its numbers over nothing);
-// * a bar no line takes (a gap, a turnaround, an unsung row) goes on a numbers-only line of its
-//   own, so no change is ever lost;
-// * where two lines share a bar, the earlier line gets the bar's numbers and the later line's
-//   words in it come first, with no numbers over them.
-import { splitWords, type Placed } from "./place";
+// One bar row at a time, for one pass through its section. Each chord has a time in the row
+// (its bar, and its place in a split bar: "1 4" = beat 1 and beat 3 in 4/4). Each word has a
+// time too (lib/lyrics/place wordPos: from word-timed lyrics, else estimated from the line's time,
+// the tempo and its syllables). A chord goes over the first word that starts on or after it and
+// before the next chord (a word sung just before the beat is a pickup: it comes before the
+// chord). A chord with no such word is held over a gap: inside a line it sits over nothing
+// between two words; before or after the words it goes on a numbers-only line, so no change is
+// ever lost. A player's pin (chord → word) wins over the estimate.
+import { chordId, splitWords, type Placed } from "./place";
 
-export interface Seg {
-  bar: number | null; // the bar (0 = first of the row) whose numbers sit above, null = none
-  text: string; // the words under them ("" = numbers alone)
+/** A chord in a row: its bar (0 = first of the row) and its place in that bar (0 = first). */
+export interface ChordRef {
+  bar: number;
+  k: number;
 }
-export type SheetLine = { kind: "lyric"; line: number; segs: Seg[] } | { kind: "bars"; bars: number[] };
+export interface SheetWord {
+  line: number;
+  word: number; // its number in the line (splitWords)
+  text: string;
+}
+export interface Seg {
+  chords: ChordRef[]; // written above (none = the words carry on under the last chord)
+  words: SheetWord[]; // under them (none = a chord held over a gap)
+}
+export type SheetLine = { kind: "lyric"; line: number; segs: Seg[] } | { kind: "bars"; chords: ChordRef[] };
 
-/** A bar row's lyric and numbers-only lines, in the order they're played. `placed` = the lines
- *  under this row for one pass. */
-export function sheetRow(bars: number, placed: readonly Placed[]): SheetLine[] {
-  const lines = [...placed].filter((p) => p.wordBar.length).sort((a, b) => a.line - b.line);
-  const claim: number[] = Array.from({ length: bars }, () => -1);
-  lines.forEach((p, i) => {
-    const first = Math.min(...p.wordBar);
-    const last = Math.max(...p.wordBar);
-    for (let b = Math.max(0, first); b <= Math.min(bars - 1, last); b++) if (claim[b] < 0) claim[b] = i;
+/** How early a word may start and still count as on the beat, in beats (estimates are rough). */
+export const EARLY = 0.25;
+
+const ref = (c: ChordRef): ChordRef => ({ bar: c.bar, k: c.k });
+const before = (a: ChordRef, b: ChordRef) => a.bar < b.bar || (a.bar === b.bar && a.k < b.k);
+
+/**
+ * A bar row's lyric and numbers-only lines, in the order they're played.
+ * `beats` = how many chords each bar of the row has (1 = whole bar, 2+ = split bar);
+ * `bpb` = beats per bar; `placed` = the lines under this row for one pass;
+ * `pins` = line → (chord id → word of that line), set by the player or agreed by everyone.
+ */
+export function sheetRow(
+  beats: readonly number[],
+  bpb: number,
+  placed: readonly Placed[],
+  pins?: ReadonlyMap<number, ReadonlyMap<number, number>>,
+): SheetLine[] {
+  const lines = [...placed].filter((p) => p.wordPos.length).sort((a, b) => a.line - b.line);
+  const words: (SheetWord & { pos: number; chords: ChordRef[] })[] = lines.flatMap((p) =>
+    splitWords(p.text).map((text, word) => ({ line: p.line, word, text, pos: p.wordPos[word] ?? 0, chords: [] as ChordRef[] })),
+  );
+  const chords = beats.flatMap((n, bar) =>
+    Array.from({ length: Math.max(1, n) }, (_, k) => ({ bar, k, pos: bar * bpb + (k * bpb) / Math.max(1, n) })),
+  );
+
+  // Pins: chord id → the word it's on (a later line wins if two lines pinned the same chord).
+  const pinned = new Map<number, number>();
+  for (const p of lines) {
+    for (const [c, w] of pins?.get(p.line) ?? []) {
+      const i = words.findIndex((x) => x.line === p.line && x.word === w);
+      if (i >= 0) pinned.set(c, i);
+    }
+  }
+  const pinnedWords = new Set(pinned.values());
+  const gaps: (ChordRef & { pos: number })[] = [];
+  let from = 0; // chords keep their order: never back to a word before the last chord's
+  chords.forEach((c, i) => {
+    const ref = { bar: c.bar, k: c.k };
+    const pin = pinned.get(chordId(c.bar, c.k));
+    if (pin !== undefined) {
+      words[pin].chords.push(ref);
+      from = Math.max(from, pin);
+      return;
+    }
+    const end = i + 1 < chords.length ? chords[i + 1].pos - EARLY : Infinity;
+    let w = from;
+    while (w < words.length && (words[w].pos < c.pos - EARLY || (w === from && words[w].chords.length > 0 && pinnedWords.has(w)))) w++;
+    if (w < words.length && words[w].pos < end) {
+      words[w].chords.push(ref);
+      from = w;
+    } else {
+      gaps.push(c); // pos stays inside: only { bar, k } is handed out
+    }
   });
-  const wordsAt = (p: Placed, test: (b: number) => boolean) =>
-    splitWords(p.text)
-      .filter((_, w) => test(p.wordBar[w] ?? 0))
-      .join(" ");
+
+  // Play order: words in line order, each held chord before the first word that comes after it.
+  type Item = { gap: ChordRef } | { word: number };
+  const seq: Item[] = [];
+  let g = 0;
+  words.forEach((w, i) => {
+    while (g < gaps.length && gaps[g].pos < w.pos - EARLY && (!w.chords.length || before(gaps[g], w.chords[0]))) seq.push({ gap: ref(gaps[g++]) });
+    seq.push({ word: i });
+  });
+  while (g < gaps.length) seq.push({ gap: ref(gaps[g++]) });
 
   const out: SheetLine[] = [];
-  const done = new Set<number>();
-  let pending: number[] = [];
   let cur = null as { kind: "lyric"; line: number; segs: Seg[] } | null;
+  let nums: ChordRef[] = [];
   const flush = () => {
-    if (pending.length) out.push({ kind: "bars", bars: pending });
-    pending = [];
+    if (nums.length) out.push({ kind: "bars", chords: nums });
+    nums = [];
   };
-  for (let b = 0; b < bars; b++) {
-    const i = claim[b];
-    if (i < 0) {
-      cur = null;
-      pending.push(b);
-      continue;
+  seq.forEach((it, i) => {
+    if ("gap" in it) {
+      const next = seq.slice(i + 1).find((x): x is { word: number } => "word" in x);
+      if (cur && next && words[next.word].line === cur.line) cur.segs.push({ chords: [it.gap], words: [] });
+      else {
+        cur = null;
+        nums.push(it.gap);
+      }
+      return;
     }
-    const p = lines[i];
-    if (cur?.line !== p.line) {
+    const w = words[it.word];
+    if (!cur || cur.line !== w.line) {
       flush();
-      cur = { kind: "lyric", line: p.line, segs: [] };
+      cur = { kind: "lyric", line: w.line, segs: [] };
       out.push(cur);
-      done.add(i);
-      // Words sung in an earlier bar that another line already took: they lead, without numbers.
-      const lead = wordsAt(p, (x) => x < b);
-      if (lead) cur.segs.push({ bar: null, text: lead });
     }
-    cur.segs.push({ bar: b, text: wordsAt(p, (x) => x === b) });
-  }
-  flush();
-  // A line whose words all fall in a bar another line took: after the rest, words only.
-  lines.forEach((p, i) => {
-    if (!done.has(i)) out.push({ kind: "lyric", line: p.line, segs: [{ bar: null, text: p.text }] });
+    const word = { line: w.line, word: w.word, text: w.text };
+    const last = cur.segs.at(-1);
+    if (w.chords.length || !last || !last.words.length) cur.segs.push({ chords: w.chords, words: [word] });
+    else last.words.push(word);
   });
+  flush();
   return out;
 }

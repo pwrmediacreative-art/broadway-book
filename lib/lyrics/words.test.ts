@@ -61,11 +61,15 @@ describe("spots", () => {
     const spots = autoSpots(untimed, [{ t: null, text: "one" }, { t: null, text: "two" }]);
     expect(spots.every((s) => s.from === 0 && s.to === 4)).toBe(true);
   });
-  it("placed lines carry their words per bar", () => {
+  it("timed lines are sung from their own time, about a syllable per eighth note", () => {
     const rows = placeLines(timed, [{ t: 8, text: "first half words" }, { t: 12, text: "second half" }], new Map());
     expect(rows.get("1.0")!.map((p) => p.bars)).toEqual([
-      ["first half", "words", "", ""],
-      ["", "", "second", "half"],
+      ["first half words", "", "", ""],
+      ["", "", "second half", ""],
+    ]);
+    expect(rows.get("1.0")!.map((p) => p.wordPos)).toEqual([
+      [0, 0.5, 1],
+      [8, 9],
     ]);
   });
 });

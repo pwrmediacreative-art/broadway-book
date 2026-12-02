@@ -51,7 +51,7 @@ export async function GET(request: Request) {
     // words so the phone's offline copy has them too. A failure just means no shared default.
     const { data: agreed } = await db.rpc("lyrics_shared", { p_slug: slug, p_lrclib_id: found.source.id });
     const row = (agreed as { placements: number[] | null; word_bars: number[] | null }[] | null)?.[0];
-    const shared = { placements: row?.placements ?? [], wordBars: row?.word_bars ?? [] };
+    const shared = { placements: row?.placements ?? [], chordWords: row?.word_bars ?? [] };
     return reply({ status: "ok", ...base, ...found, shared });
   } catch {
     return reply({ status: "error", ...base }, 502);

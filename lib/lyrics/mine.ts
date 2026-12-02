@@ -13,12 +13,12 @@ import { PREF, readPref, setPref, usePref } from "@/lib/prefs";
 export interface Mine {
   shown: boolean;
   placements: number[]; // flat [line, label hash, nth, bar row] x n (encodePlacements)
-  wordBars: number[]; // flat [line, word, bar] x n, sorted (encodeWordBars): words moved to another bar of their row
+  chordWords: number[]; // flat [line, chord, word] x n, sorted (encodeChordWords): chords put on a word (Both)
   lrclib: number | null; // the lyrics record the placements were made against
   at: string | null; // when this player last changed it (null = never)
   songId?: string | null; // known once the account answered
 }
-const EMPTY: Mine = { shown: false, placements: [], wordBars: [], lrclib: null, at: null };
+const EMPTY: Mine = { shown: false, placements: [], chordWords: [], lrclib: null, at: null };
 
 const key = (uid: string | null, slug: string) => PREF.lyricsSong(uid ?? "out", slug);
 
@@ -29,7 +29,7 @@ function parse(raw: string | null): Mine {
     return {
       shown: v.shown === true,
       placements: Array.isArray(v.placements) ? v.placements.filter(Number.isInteger) : [],
-      wordBars: Array.isArray(v.wordBars) ? v.wordBars.filter(Number.isInteger) : [],
+      chordWords: Array.isArray(v.chordWords) ? v.chordWords.filter(Number.isInteger) : [],
       lrclib: Number.isInteger(v.lrclib) ? v.lrclib : null,
       at: typeof v.at === "string" ? v.at : null,
       songId: typeof v.songId === "string" ? v.songId : null,
@@ -56,7 +56,7 @@ async function push(songId: string, m: Mine) {
     p_placements: m.placements,
     p_lrclib_id: m.lrclib,
     p_at: m.at ?? new Date().toISOString(),
-    p_word_bars: m.wordBars,
+    p_word_bars: m.chordWords, // column keeps its old name; holds [line, chord, word] since 2026-12-03
   });
   if (error) throw new Error(error.message);
 }
@@ -86,7 +86,7 @@ export function syncMine(uid: string, slug: string): Promise<void> {
       if (!row) return;
       const dev = readMine(uid, slug);
       const acc: Mine | null = row.changed_at
-        ? { shown: row.shown === true, placements: row.placements ?? [], wordBars: row.word_bars ?? [], lrclib: row.lrclib_id ?? null, at: row.changed_at }
+        ? { shown: row.shown === true, placements: row.placements ?? [], chordWords: row.word_bars ?? [], lrclib: row.lrclib_id ?? null, at: row.changed_at }
         : null;
       if (acc && (!dev.at || Date.parse(acc.at!) >= Date.parse(dev.at))) writeMine(uid, slug, { ...acc, songId: row.song_id });
       else {

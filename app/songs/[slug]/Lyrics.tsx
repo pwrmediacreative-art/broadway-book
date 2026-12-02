@@ -16,13 +16,12 @@ import { clearAllCaches, fetchLyrics, readCache, type Answer } from "@/lib/lyric
 import { saveMine, setPanel, syncMine, syncPanel, useMine, usePanel } from "@/lib/lyrics/mine";
 import {
   barRows,
+  decodeChordWords,
   decodePlacements,
-  decodeWordBars,
+  encodeChordWords,
   encodePlacements,
-  encodeWordBars,
   findRow,
   mergePlacements,
-  moveWord,
   placeLines,
   stepRow,
   type RowRef,
@@ -98,13 +97,13 @@ function getLyrics(slug: string, offline: boolean, fresh: boolean): Promise<Answ
 }
 
 type Pins = Map<number, Map<number, number>>;
-type WordSel = { line: number; word: number };
+type ChordSel = { row: string; pass: number; chord: number };
 type AdjustState = {
   slug: string;
   moved: Map<number, RowRef>;
-  pins: Pins;
+  pins: Pins; // Both: line → (chord in its row → word)
   sel: number | null; // picked line (▲ ▼)
-  word: WordSel | null; // picked word (◀ ▶)
+  chord: ChordSel | null; // picked chord, waiting for the word it lands on
   err: string | null;
   busy: boolean;
 };
@@ -162,23 +161,23 @@ export function useLyrics(slug: string, view: ChartView | null, { enabled = true
   // Both count only for the lyrics record they were made on: another record starts over.
   const shared = ok?.shared;
   const common = useMemo(
-    () => ({ moved: decodePlacements(shared?.placements), pins: decodeWordBars(shared?.wordBars) }),
+    () => ({ moved: decodePlacements(shared?.placements), pins: decodeChordWords(shared?.chordWords) }),
     [shared],
   );
   const saved = useMemo(() => {
     const own =
       record !== null && mine.lrclib === record
-        ? { moved: decodePlacements(mine.placements), pins: decodeWordBars(mine.wordBars) }
+        ? { moved: decodePlacements(mine.placements), pins: decodeChordWords(mine.chordWords) }
         : { moved: new Map<number, RowRef>(), pins: new Map<number, Map<number, number>>() };
     return mergePlacements(common, own);
-  }, [record, mine.lrclib, mine.placements, mine.wordBars, common]);
+  }, [record, mine.lrclib, mine.placements, mine.chordWords, common]);
   const [adjust, setAdjust] = useState<AdjustState | null>(null);
   const adjusting = adjust?.slug === slug && ok ? adjust : null;
   const moved = adjusting?.moved ?? saved.moved;
   const pins = adjusting?.pins ?? saved.pins;
   const rows = useMemo(
-    () => (on && view && lines?.length ? placeLines(view, lines, moved, pins) : null),
-    [on, view, lines, moved, pins],
+    () => (on && view && lines?.length ? placeLines(view, lines, moved) : null),
+    [on, view, lines, moved],
   );
 
   const panel = on && wide && panelOn && answer?.status !== "off";
@@ -193,42 +192,48 @@ export function useLyrics(slug: string, view: ChartView | null, { enabled = true
     for (const [k, list] of rows ?? []) if (list.some((p) => p.line === line)) return k;
     return null;
   };
-  const placedLine = (line: number) => {
-    for (const [k, list] of rows ?? []) {
-      const p = list.find((x) => x.line === line);
-      if (p) return { p, bars: rowsOfChart.find((x) => x.key === k)?.bars ?? 0 };
-    }
-    return null;
-  };
-  // A word to another bar of its own row; the words around it move along (lib/lyrics/place).
-  const moveTo = (line: number, word: number, bar: number) =>
-    setAdjust(
-      (a) => a && { ...a, pins: new Map(a.pins).set(line, moveWord(a.pins.get(line), word, bar)), word: { line, word }, sel: null, err: null },
-    );
+  // Both: the picked chord goes on this word. Chords are numbered in their row, so the same
+  // chord comes off any other line of that row and pass.
+  const place = (line: number, word: number) =>
+    setAdjust((a) => {
+      const c = a?.chord;
+      if (!a || !c) return a;
+      const others = (rows?.get(c.row) ?? []).filter((p) => p.pass === c.pass).map((p) => p.line);
+      const pins = copyPins(a.pins);
+      for (const l of others) pins.get(l)?.delete(c.chord);
+      pins.set(line, (pins.get(line) ?? new Map<number, number>()).set(c.chord, word));
+      return { ...a, pins, chord: null, sel: null, err: null };
+    });
   const drop = (line: number, key: string) => {
     const r = rowsOfChart.find((x) => x.key === key);
-    if (r) setAdjust((a) => a && { ...a, moved: new Map(a.moved).set(line, r.ref), sel: line, word: null, err: null });
+    // A moved line's chord pins belonged to its old row: it starts over in the new one.
+    if (r) setAdjust((a) => {
+      if (!a) return a;
+      const pins = copyPins(a.pins);
+      pins.delete(line);
+      return { ...a, moved: new Map(a.moved).set(line, r.ref), pins, sel: line, chord: null, err: null };
+    });
   };
   const edit = {
     active: !!adjusting,
     selected: adjusting?.sel ?? null,
-    word: adjusting?.word ?? null,
+    chord: adjusting?.chord ?? null,
     err: adjusting?.err ?? null,
     busy: adjusting?.busy ?? false,
     canAdjust: !!lines?.length,
     start: () =>
-      setAdjust({ slug, moved: new Map(saved.moved), pins: copyPins(saved.pins), sel: null, word: null, err: null, busy: false }),
-    pick: (line: number) => setAdjust((a) => a && { ...a, sel: a.sel === line ? null : line, word: null }),
-    pickWord: (line: number, word: number) =>
-      setAdjust((a) => a && { ...a, word: a.word?.line === line && a.word.word === word ? null : { line, word }, sel: null }),
-    moveWord: moveTo,
-    nudge: (d: -1 | 1) => {
-      const w = adjusting?.word;
-      const at = w ? placedLine(w.line) : null;
-      if (!w || !at) return;
-      const to = (at.p.wordBar[w.word] ?? 0) + d;
-      if (to >= 0 && to < at.bars) moveTo(w.line, w.word, to);
-    },
+      setAdjust({ slug, moved: new Map(saved.moved), pins: copyPins(saved.pins), sel: null, chord: null, err: null, busy: false }),
+    pick: (line: number) => setAdjust((a) => a && { ...a, sel: a.sel === line ? null : line, chord: null }),
+    pickChord: (row: string, pass: number, chord: number) =>
+      setAdjust(
+        (a) =>
+          a && {
+            ...a,
+            chord: a.chord?.row === row && a.chord.pass === pass && a.chord.chord === chord ? null : { row, pass, chord },
+            sel: null,
+          },
+      ),
+    place,
     drop,
     step: (d: -1 | 1) => {
       const sel = adjusting?.sel;
@@ -237,7 +242,7 @@ export function useLyrics(slug: string, view: ChartView | null, { enabled = true
       if (sel != null && to) drop(sel, to.key);
     },
     // Back to everyone's default (automatic where nobody agreed on anything).
-    reset: () => setAdjust((a) => a && { ...a, moved: new Map(common.moved), pins: copyPins(common.pins), sel: null, word: null }),
+    reset: () => setAdjust((a) => a && { ...a, moved: new Map(common.moved), pins: copyPins(common.pins), sel: null, chord: null }),
     cancel: () => setAdjust(null),
     save: async () => {
       if (!adjusting || record === null) return;
@@ -246,7 +251,7 @@ export function useLyrics(slug: string, view: ChartView | null, { enabled = true
       const kept = new Map([...adjusting.moved].filter(([, ref]) => findRow(rowsOfChart, ref) >= 0));
       setAdjust({ ...adjusting, busy: true, err: null });
       try {
-        await saveMine(uid, slug, { placements: encodePlacements(kept), wordBars: encodeWordBars(adjusting.pins), lrclib: record });
+        await saveMine(uid, slug, { placements: encodePlacements(kept), chordWords: encodeChordWords(adjusting.pins), lrclib: record });
         setAdjust(null);
       } catch {
         setAdjust({ ...adjusting, busy: false, err: "Couldn’t save to your account. Try again." });
@@ -259,13 +264,14 @@ export function useLyrics(slug: string, view: ChartView | null, { enabled = true
     ? {
         rows,
         mode: shape,
+        pins,
         adjust: adjusting
           ? {
               selected: adjusting.sel,
               pick: edit.pick,
               drop,
-              // Words move bar by bar in Both (where the numbers sit above them).
-              words: shape === "sheet" ? { selected: adjusting.word, pick: edit.pickWord, move: moveTo } : undefined,
+              // Both: tap a number, then the word it lands on.
+              chords: shape === "sheet" ? { selected: adjusting.chord, pick: edit.pickChord, place } : undefined,
             }
           : undefined,
       }
@@ -449,34 +455,21 @@ export function AdjustBar({ lyr }: { lyr: SongLyrics }) {
     <div className="fixed bottom-[var(--bb-tabs-bottom,0px)] left-[var(--bb-rail,0px)] right-0 z-40 border-t border-bb-rule-gray bg-bb-house-black p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
       <p className="mb-2 px-1 text-base text-bb-cue-gray" aria-live="polite">
         {e.err ??
-          (e.word
-            ? "Move the picked word a bar left or right, or drag it. The words around it move along."
+          (e.chord
+            ? "Now tap the word this chord lands on."
             : e.selected != null
-              ? "Move the picked line a row up or down, or drag it."
+              ? "Move the picked line a row up or down."
               : lyr.shape === "sheet"
-                ? "Drag a line to another bar row, or a word to another bar. Or tap one and use the arrows."
+                ? "Tap a number, then the word it lands on. Tap a word to move its line with ▲ ▼."
                 : "Drag a line to another bar row, or tap a line and move it with ▲ ▼.")}
       </p>
       <div className="flex items-center gap-2">
-        {e.word ? (
-          <>
-            <button type="button" onClick={() => e.nudge(-1)} aria-label="Move the word a bar left" className={icon}>
-              ◀
-            </button>
-            <button type="button" onClick={() => e.nudge(1)} aria-label="Move the word a bar right" className={icon}>
-              ▶
-            </button>
-          </>
-        ) : (
-          <>
-            <button type="button" disabled={e.selected == null} onClick={() => e.step(-1)} aria-label="Move the line up a row" className={icon}>
-              ▲
-            </button>
-            <button type="button" disabled={e.selected == null} onClick={() => e.step(1)} aria-label="Move the line down a row" className={icon}>
-              ▼
-            </button>
-          </>
-        )}
+        <button type="button" disabled={e.selected == null} onClick={() => e.step(-1)} aria-label="Move the line up a row" className={icon}>
+          ▲
+        </button>
+        <button type="button" disabled={e.selected == null} onClick={() => e.step(1)} aria-label="Move the line down a row" className={icon}>
+          ▼
+        </button>
         <button type="button" onClick={e.reset} className="bb-btn bb-btn-quiet h-12 px-2 text-base text-bb-cue-gray">
           Reset
         </button>
