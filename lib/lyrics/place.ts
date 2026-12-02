@@ -22,6 +22,7 @@ export interface Placed {
   line: number; // the line's number in the lyrics
   text: string;
   moved: boolean; // the player put it here ("Adjust lyrics")
+  pass: number; // which time through its section it is sung (0 = first; a [C x2] has 0 and 1)
   bars: string[]; // its words split over the row's bars (words over bars), one entry per bar
   wordBar: number[]; // the bar (0 = first of the row) each word sits under, in word order (splitWords)
 }
@@ -90,15 +91,20 @@ export interface Spot {
   row: number;
   from: number;
   to: number;
+  pass: number; // which time through the row's section (0 = first)
 }
 
 /** autoPlace with the bar stretch each line covers (for words over bars). */
 export function autoSpots(view: ChartView, lines: LyricLine[], rows: BarRow[] = barRows(view)): Spot[] {
-  if (!rows.length) return lines.map(() => ({ row: -1, from: 0, to: 0 }));
+  if (!rows.length) return lines.map(() => ({ row: -1, from: 0, to: 0, pass: 0 }));
   const order: number[] = [];
+  const passOf: number[] = [];
   view.sections.forEach((s, i) => {
     const own = rows.flatMap((x, k) => (x.section === i ? [k] : []));
-    for (let p = 0; p < Math.max(1, s.repeat); p++) order.push(...own);
+    for (let p = 0; p < Math.max(1, s.repeat); p++) {
+      order.push(...own);
+      passOf.push(...own.map(() => p));
+    }
   });
   const bpm = view.meta.bpm;
   if (bpm && lines.some((l) => l.t !== null)) {
@@ -127,12 +133,12 @@ export function autoSpots(view: ChartView, lines: LyricLine[], rows: BarRow[] = 
       let j = i + 1;
       while (j < pos.length && pos[j] <= bar) j++;
       const to = j < pos.length && slot[j] === k ? Math.min(bars, pos[j] - starts[k]) : bars;
-      return { row: order[k], from, to: Math.max(to, Math.min(bars, from + 0.5)) };
+      return { row: order[k], from, to: Math.max(to, Math.min(bars, from + 0.5)), pass: passOf[k] };
     });
   }
   return lines.map((_, i) => {
-    const row = order[Math.min(order.length - 1, Math.floor((i * order.length) / lines.length))];
-    return { row, from: 0, to: rows[row].bars };
+    const k = Math.min(order.length - 1, Math.floor((i * order.length) / lines.length));
+    return { row: order[k], from: 0, to: rows[order[k]].bars, pass: passOf[k] };
   });
 }
 
@@ -207,16 +213,20 @@ export function placeLines(view: ChartView, lines: LyricLine[], moved: ReadonlyM
   const rows = barRows(view);
   const auto = autoSpots(view, lines, rows);
   const out = new Map<string, Placed[]>();
+  const lastPass = new Map<number, number>(); // section → pass of its latest line so far
   lines.forEach((l, i) => {
     const m = moved.get(i);
     const at = m ? findRow(rows, m) : -1;
     const k = at >= 0 ? at : auto[i].row;
     if (k < 0) return;
+    // A moved line keeps the pass of the line before it in that section (it has no time).
+    const pass = at >= 0 ? (lastPass.get(rows[k].section) ?? 0) : auto[i].pass;
+    lastPass.set(rows[k].section, pass);
     const n = rows[k].bars;
     const list = out.get(rows[k].key) ?? [];
     const base = at >= 0 ? wordBarsOf(l.text, n) : wordBarsOf(l.text, n, auto[i].from, auto[i].to);
     const wordBar = pinWords(base, pins?.get(i), n);
-    list.push({ line: i, text: l.text, moved: at >= 0, bars: joinByBar(l.text, wordBar, n), wordBar });
+    list.push({ line: i, text: l.text, moved: at >= 0, pass, bars: joinByBar(l.text, wordBar, n), wordBar });
     out.set(rows[k].key, list);
   });
   for (const list of out.values()) list.sort((a, b) => a.line - b.line);

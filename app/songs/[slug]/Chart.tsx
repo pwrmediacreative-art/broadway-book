@@ -15,6 +15,7 @@ import {
   type Note,
 } from "@/lib/chart";
 import { rowKey, splitWords, type Placed } from "@/lib/lyrics/place";
+import { sheetRow } from "@/lib/lyrics/sheet";
 
 // Every size below is in em, relative to the chart's font size, so the whole chart
 // scales together (song page: fixed size; stage mode: auto-fit or the player's size).
@@ -216,7 +217,7 @@ function barIds(view: ChartView, hold: HoldMarks | undefined, play?: PlayMarks):
   return { ids, hold, play };
 }
 
-function Line({ line, chords, bars, paper, words }: { line: GridLine; chords: boolean; bars?: BarIds; paper?: boolean; words?: string[][] }) {
+function Line({ line, chords, bars, paper }: { line: GridLine; chords: boolean; bars?: BarIds; paper?: boolean }) {
   if (!line.bars.length) {
     return (
       <div className="flex flex-wrap items-center gap-[0.25em]">
@@ -287,35 +288,8 @@ function Line({ line, chords, bars, paper, words }: { line: GridLine; chords: bo
       {line.hairpins.map((h, i) => (
         <Wedge key={`h${i}`} h={h} />
       ))}
-      {words?.map((row, w) =>
-        row.map((text, col) =>
-          text ? (
-            <p
-              key={`w${w}-${col}`}
-              className={`${LYRIC} min-w-0 break-words text-bb-chart-white`}
-              style={{ gridColumn: (line.bars[col]?.col ?? col) + 1, gridRow: 5 + w }}
-            >
-              {text}
-            </p>
-          ) : null,
-        ),
-      )}
     </div>
   );
-}
-
-/** Words over bars: the row's lines packed into as few word rows as fit (a line that only
- *  fills bars 1–2 and the next that fills 3–4 share one), in line order. */
-function packWords(placed: Placed[], cols: number): string[][] {
-  const out: string[][] = [];
-  for (const p of placed) {
-    const used = p.bars.map((t, i) => (t ? i : -1)).filter((i) => i >= 0);
-    if (!used.length) continue;
-    let row = out.find((r) => used.every((i) => !r[i]) && Math.min(...used) > r.findLastIndex((t) => !!t));
-    if (!row) out.push((row = Array.from({ length: cols }, () => "")));
-    used.forEach((i) => (row![i] = p.bars[i]));
-  }
-  return out;
 }
 
 export default function Chart({
@@ -419,13 +393,14 @@ export default function Chart({
                       </button>
                     );
                   })
-                : lyrics?.mode === "only" && !lyrics.adjust
+                : lyrics?.adjust
+                  ? adjustLyrics(i, s.rows, lyrics, lyrics.adjust, (line, key) => <Line key={key} line={line} chords={chords} bars={bars} paper={paper} />)
+                  : lyrics?.mode === "only"
                   ? wordsOnly(i, s.rows, s.repeat, lyrics)
-                  : lyrics
-                  ? withLyrics(i, s.rows, lyrics, (line, key, words) => <Line key={key} line={line} chords={chords} bars={bars} paper={paper} words={words} />)
-                  : s.rows.flatMap((row, j) =>
+                  : ((lyrics && sheetLyrics(i, s.rows, s.repeat, s.label.replace(/ x\d+$/, ""), lyrics, chords, bars)) ??
+                    s.rows.flatMap((row, j) =>
                       layoutRow(row).map((line, k) => <Line key={`${j}-${k}`} line={line} chords={chords} bars={bars} paper={paper} />),
-                    )}
+                    ))}
             </div>
           </section>
         ))}
@@ -437,9 +412,9 @@ export default function Chart({
 /** Lyric lines for the chart (Q18): under each bar row, keyed "section.row" (lib/lyrics/place). */
 export interface ChartLyrics {
   rows: ReadonlyMap<string, Placed[]>;
-  /** under: a line of words under each bar row (Full song, "Split"); over: each word under the
-   *  bar it's sung in (Scrolling); only: words alone, section by section (Lyrics view). */
-  mode: "under" | "over" | "only";
+  /** sheet: each lyric line with the numbers above the words (Both, like a chord sheet);
+   *  only: words alone, section by section (Lyrics view). Never in Full song. */
+  mode: "sheet" | "only";
   /** "Adjust lyrics": tap a line to pick it, drag it onto another bar row to move it. */
   adjust?: {
     selected: number | null;
@@ -486,16 +461,17 @@ function wordsOnly(section: number, rows: CellView[][], repeat: number, lyrics: 
   ];
 }
 
-/** A section's grid lines, each bar row wrapped with the lyric lines that go under it. */
-function withLyrics(
+/** "Adjust lyrics": a section's grid lines, each bar row with its lyric lines under it to drag
+ *  (and, in Both, each line's words in one box per bar). */
+function adjustLyrics(
   section: number,
   rows: CellView[][],
   lyrics: ChartLyrics,
-  line: (l: GridLine, key: string, words?: string[][]) => ReactNode,
+  adjust: NonNullable<ChartLyrics["adjust"]>,
+  line: (l: GridLine, key: string) => ReactNode,
 ): ReactNode[] {
   const out: ReactNode[] = [];
   let r = 0;
-  const over = lyrics.mode === "over" && !lyrics.adjust;
   rows.forEach((row, j) =>
     layoutRow(row).forEach((l, k) => {
       const key = `${j}-${k}`;
@@ -505,46 +481,102 @@ function withLyrics(
       }
       const at = rowKey(section, r++);
       const placed = lyrics.rows.get(at) ?? [];
-      if (over) {
-        // Each word under its bar: the bar grid's columns carry the words, so bars stay lined up.
-        const words = placed.length ? packWords(placed, l.bars.length) : undefined;
-        out.push(
-          <div key={key} data-lyric-row={at} className={words ? "pb-[0.15em]" : undefined}>
-            {line(l, "l", words)}
-          </div>,
-        );
-        return;
-      }
       out.push(
         <div
           key={key}
           data-lyric-row={at}
-          className={`flex flex-col gap-[0.15em] ${lyrics.adjust ? "rounded-bb-control data-[drop=1]:bg-bb-downbeat-amber/15 data-[drop=1]:outline data-[drop=1]:outline-[0.06em] data-[drop=1]:outline-bb-downbeat-amber" : ""}`}
+          className="flex flex-col gap-[0.15em] rounded-bb-control data-[drop=1]:bg-bb-downbeat-amber/15 data-[drop=1]:outline data-[drop=1]:outline-[0.06em] data-[drop=1]:outline-bb-downbeat-amber"
         >
           {line(l, "l")}
-          {placed.length > 0 &&
-            (lyrics.adjust ? (
-              <div className={`${LYRIC} flex flex-col gap-1`}>
-                {placed.map((p) => (
-                  <Fragment key={p.line}>
-                    <AdjustLine p={p} adjust={lyrics.adjust!} />
-                    {lyrics.adjust!.words && <AdjustWords p={p} cols={l.bars.length} words={lyrics.adjust!.words} />}
-                  </Fragment>
-                ))}
-              </div>
-            ) : (
-              <div className={`${LYRIC} flex flex-col text-bb-cue-gray`}>
-                {placed.map((p) => (
-                  <p key={p.line} className="break-words">
-                    {p.text}
-                  </p>
-                ))}
-              </div>
-            ))}
+          {placed.length > 0 && (
+            <div className={`${LYRIC} flex flex-col gap-1`}>
+              {placed.map((p) => (
+                <Fragment key={p.line}>
+                  <AdjustLine p={p} adjust={adjust} />
+                  {adjust.words && <AdjustWords p={p} cols={l.bars.length} words={adjust.words} />}
+                </Fragment>
+              ))}
+            </div>
+          )}
         </div>,
       );
     }),
   );
+  return out;
+}
+
+// Both: words and numbers the same size (numbers bold), never under 18px; scales with the chart.
+const SHEET = "text-[length:max(1.125rem,0.78em)] leading-tight";
+
+/** One bar's numbers in the Both view (repeat signs kept, press-and-hold kept). */
+function SheetBar({ x, chords, bars }: { x: GridLine["bars"][number]; chords: boolean; bars: BarIds }) {
+  const id = bars?.ids.get(x.cell);
+  return (
+    <span className="inline-flex items-end gap-[0.08em]">
+      {x.open && <RepeatMark end={false} />}
+      <Bar cell={x.cell} chords={chords} marks={false} spot={bars?.hold && id ? { id, hold: bars.hold } : null} />
+      {x.close !== null && <RepeatMark end />}
+    </span>
+  );
+}
+
+/**
+ * Both, like a chord sheet (lib/lyrics/sheet): each lyric line with the numbers written above
+ * the word where each bar starts; bars nobody sings over on a numbers-only line of their own. A
+ * repeated section is written out once per pass with that pass's words. null = the section has
+ * no words at all (the caller draws its normal chart rows).
+ */
+function sheetLyrics(section: number, rows: CellView[][], repeat: number, label: string, lyrics: ChartLyrics, chords: boolean, bars: BarIds): ReactNode[] | null {
+  const prefix = `${section}.`;
+  const sung = [...lyrics.rows].some(([k, list]) => k.startsWith(prefix) && list.length);
+  if (!sung) return null;
+  const out: ReactNode[] = [];
+  for (let p = 0; p < Math.max(1, repeat); p++) {
+    if (p > 0) {
+      out.push(
+        <p key={`p${p}`} className="mt-[0.3em] text-[0.45em] text-bb-downbeat-amber">
+          {label} · {p + 1}
+        </p>,
+      );
+    }
+    let r = 0;
+    rows.forEach((row, j) =>
+      layoutRow(row).forEach((l, k) => {
+        const key = `${p}-${j}-${k}`;
+        const notes = [...l.above.flatMap((g) => g.notes), ...(l.after?.notes ?? [])];
+        if (notes.length) {
+          out.push(
+            <div key={`${key}n`} className="flex flex-wrap items-center gap-[0.25em]">
+              {notes.map((n, i) => <NoteChip key={i} n={n} chords={chords} />)}
+            </div>,
+          );
+        }
+        if (!l.bars.length) return;
+        const at = rowKey(section, r++);
+        const placed = (lyrics.rows.get(at) ?? []).filter((x) => x.pass === p);
+        sheetRow(l.bars.length, placed).forEach((item, i) =>
+          out.push(
+            item.kind === "bars" ? (
+              <div key={`${key}-${i}`} data-lyric-row={at} className={`${SHEET} flex flex-wrap items-end gap-x-[0.9em]`}>
+                {item.bars.map((b) => (
+                  <SheetBar key={b} x={l.bars[b]} chords={chords} bars={bars} />
+                ))}
+              </div>
+            ) : (
+              <div key={`${key}-${i}`} data-lyric-row={at} className={`${SHEET} flex flex-wrap items-end gap-x-[0.45em] gap-y-[0.25em]`}>
+                {item.segs.map((sg, n) => (
+                  <span key={n} className="flex min-w-0 max-w-full flex-col">
+                    <span className="min-h-[1.1em]">{sg.bar !== null && l.bars[sg.bar] && <SheetBar x={l.bars[sg.bar]} chords={chords} bars={bars} />}</span>
+                    <span className="break-words font-bb-ui font-normal text-bb-chart-white">{sg.text || "\u00a0"}</span>
+                  </span>
+                ))}
+              </div>
+            ),
+          ),
+        );
+      }),
+    );
+  }
   return out;
 }
 

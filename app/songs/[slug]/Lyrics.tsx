@@ -111,7 +111,7 @@ type AdjustState = {
 const copyPins = (p: ReadonlyMap<number, ReadonlyMap<number, number>>): Pins => new Map([...p].map(([l, m]) => [l, new Map(m)]));
 
 /** Everything one song's lyrics need: the button, the lines under the bar rows, Adjust, the panel. */
-export function useLyrics(slug: string, view: ChartView | null, { enabled = true, whole = false }: { enabled?: boolean; whole?: boolean } = {}) {
+export function useLyrics(slug: string, view: ChartView | null, { enabled = true }: { enabled?: boolean } = {}) {
   const hydrated = useHydrated();
   const allowed = useLyricsAllowed();
   const offline = useOffline();
@@ -254,7 +254,7 @@ export function useLyrics(slug: string, view: ChartView | null, { enabled = true
     },
   };
 
-  const shape: ChartLyrics["mode"] = mode === "lyrics" ? "only" : whole ? "under" : "over";
+  const shape: ChartLyrics["mode"] = mode === "lyrics" ? "only" : "sheet";
   const chart: ChartLyrics | undefined = rows
     ? {
         rows,
@@ -264,8 +264,8 @@ export function useLyrics(slug: string, view: ChartView | null, { enabled = true
               selected: adjusting.sel,
               pick: edit.pick,
               drop,
-              // Words move bar by bar only where they sit under the bars (Both, Scrolling).
-              words: shape === "over" ? { selected: adjusting.word, pick: edit.pickWord, move: moveTo } : undefined,
+              // Words move bar by bar in Both (where the numbers sit above them).
+              words: shape === "sheet" ? { selected: adjusting.word, pick: edit.pickWord, move: moveTo } : undefined,
             }
           : undefined,
       }
@@ -453,7 +453,7 @@ export function AdjustBar({ lyr }: { lyr: SongLyrics }) {
             ? "Move the picked word a bar left or right, or drag it. The words around it move along."
             : e.selected != null
               ? "Move the picked line a row up or down, or drag it."
-              : lyr.shape === "over"
+              : lyr.shape === "sheet"
                 ? "Drag a line to another bar row, or a word to another bar. Or tap one and use the arrows."
                 : "Drag a line to another bar row, or tap a line and move it with ▲ ▼.")}
       </p>

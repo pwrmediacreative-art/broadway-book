@@ -120,11 +120,13 @@ Smaller issues found along the way. One line each. Blockers never go here.
 - First-visit / Settings sheets: no focus trap and no focus return to the gear on close; make the page behind inert while open.
 - Numbers/Chords sync on a shared phone: the previous player's newer device choice is copied into the next player's account at sign-in.
 - /api/lyrics per-visitor limit (lib/lyrics/limit.ts) is kept in each server instance's memory, so on Vercel each instance counts on its own; move it to a shared store if abuse shows up.
-- Lyrics views: Both (Scrolling) places words by spreading syllables over each line's bars; the Adjust word boxes are equal-width, not lined up exactly under the bar cells.
+- Lyrics views: Both places words by spreading syllables over each line's bars (numbers sit over the first word of each bar); the Adjust word boxes are equal-width, not lined up under the bar cells.
+- Lyrics views: Both drops a row's cue notes into a chip line above it, and a moved line takes the pass of the line before it (repeated sections).
+- Lyrics views: old device keys bb.view / bb.view.<slug> are no longer read; nothing clears them.
 - Shared lyric placements: saving Adjust copies the agreed default into the player's own record (counts as a vote for it); a player can't take a line's word moves back to automatic once shared, only move them.
 - Shared lyric placements reach a phone with the lyrics (/api/lyrics), so a phone's offline copy keeps the default from its last fetch.
 - Lyrics views: the old per-song Lyrics on/off (lyrics_song_prefs.shown, bb.lyrics.song.*.shown) is no longer read; drop the column once nothing writes it.
-- Lyrics views: a song's own view pick is device-only (bb.view.<slug>); only the Default view follows the account.
+- Lyrics views: a song's own view pick is device-only (bb.view2.<slug>); only the Default view follows the account.
 - Stage mode: the Chart · Lyrics · Both picker stays visible in the header; make it auto-hide with the other stage controls.
 - My notes (/notes) isn't saved for offline use (not in SHELLS); flags links open fine online.
 - Whole song: the road map strip has a `current` slot but nothing lights it yet (auto-scroll is off in Whole song; audio sync lives on the upload page).

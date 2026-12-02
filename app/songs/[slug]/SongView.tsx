@@ -93,7 +93,7 @@ export default function SongView({ slug, songId, title, artist, isExample, unver
   const confirmed = showUnverified ? confirmedLine(confirm.state?.count) : null;
   const s = useChartState(slug, pick.text);
   const nav = useSongNav(slug, neighbors);
-  const whole = pageFull(usePref(PREF.layout)); // Full song: laid out like a paper chart, sections in columns
+  const layoutPref = usePref(PREF.layout);
   const [pop, setPop] = useState(false); // the Full song pop-up over this page
   useEffect(() => recordRecent(slug), [slug]);
   // From "My notes": /songs/x#at=section.bar.beat scrolls to that spot and lights it briefly.
@@ -127,8 +127,10 @@ export default function SongView({ slug, songId, title, artist, isExample, unver
     const t = d > 0 ? nav.next : nav.prev;
     if (t) goTo(`/songs/${t.slug}`);
   };
-  // Lyrics under the bar rows (Q18): the song's Lyrics button, Adjust lyrics, desktop panel.
-  const lyr = useLyrics(slug, s.view, { whole });
+  // Words (Chart · Lyrics · Both), Adjust lyrics, desktop panel. Full song (a paper chart,
+  // sections in columns) is numbers only, offered only while the song shows Chart.
+  const lyr = useLyrics(slug, s.view);
+  const whole = !lyr.on && pageFull(layoutPref);
   useSongKeys(go, (e) => {
     if (pop) return true; // the Full song pop-up handles its own keys
     if (lyr.edit.active) {
@@ -218,11 +220,12 @@ export default function SongView({ slug, songId, title, artist, isExample, unver
       <div className="contents lg:col-start-1 lg:row-span-2 lg:row-start-2 lg:block">
 
       <div className="sticky top-0 z-10 -mx-4 mb-4 flex flex-wrap items-center gap-2 border-b border-bb-rule-gray bg-bb-house-black px-4 py-2">
-        <DisplayControls s={s} />
+        <DisplayControls s={s} layout={lyr.on ? false : undefined} />
       </div>
 
       <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
         <LyricsControls lyr={lyr} page />
+        {!lyr.on && (
         <button
           type="button"
           onClick={() => {
@@ -236,6 +239,7 @@ export default function SongView({ slug, songId, title, artist, isExample, unver
           </svg>
           Full song
         </button>
+        )}
       </div>
       <div {...gesture} className="touch-pan-y">
         {whole && <PaperHead view={s.view} title={title} artist={artist} fontFamily={FONTS[s.font].css} className="mb-4" />}

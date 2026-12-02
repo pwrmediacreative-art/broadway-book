@@ -50,7 +50,7 @@ describe("spots", () => {
       { t: 12, text: "second half words" },
       { t: 16, text: "next row" },
     ];
-    expect(autoSpots(timed, lines)).toEqual([
+    expect(autoSpots(timed, lines)).toMatchObject([
       { row: 1, from: 0, to: 2 },
       { row: 1, from: 2, to: 4 },
       { row: 2, from: 0, to: 4 },

@@ -55,7 +55,7 @@ function ViewSetting({ uid }: { uid: string | null }) {
           </button>
         ))}
       </div>
-      <p className="mt-2 text-base text-bb-cue-gray">Chart is numbers or chords only. Lyrics is the words. Both puts the words with the chart. A song&apos;s own view picker still changes it for that song.</p>
+      <p className="mt-2 text-base text-bb-cue-gray">Chart is numbers or chords only. Lyrics is the words. Both puts the numbers above the words, like a chord sheet. Full song is always numbers only. A song&apos;s own view picker still changes it for that song.</p>
     </>
   );
 }

@@ -1,10 +1,10 @@
 "use client";
 
-// Which view a song opens in: Chart (numbers or chords only), Lyrics (words only) or Both
-// (words with the chart). Settings holds the player's Default view (this device, and the
-// account when signed in: user_prefs.chart_view); picking a view on a song page keeps it for
-// that song on this device. Both in Full song is the paper chart with a line of words under
-// each row; Both in Scrolling puts each word under the bar it's sung in.
+// Which view a song opens in: Chart (numbers or chords only, the default, so there is always a
+// plain chart), Lyrics (words only) or Both (each lyric line with the numbers written above the
+// word where the bar starts, like a chord sheet). Settings holds the player's Default view (this
+// device, and the account when signed in: user_prefs.chart_view); picking a view on a song page
+// keeps it for that song on this device. Full song is numbers only: it's offered only in Chart.
 import { browserClient } from "@/lib/supabase/browser";
 import { isOffline } from "@/lib/offline/status";
 import { PREF, setPref, usePref } from "@/lib/prefs";
@@ -15,7 +15,7 @@ export const MODES: { id: ChartMode; label: string }[] = [
   { id: "lyrics", label: "Lyrics" },
   { id: "both", label: "Both" },
 ];
-export const DEFAULT_MODE: ChartMode = "both";
+export const DEFAULT_MODE: ChartMode = "chart";
 
 export const asMode = (v: unknown): ChartMode | null => (v === "chart" || v === "lyrics" || v === "both" ? v : null);
 

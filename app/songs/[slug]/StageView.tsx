@@ -101,14 +101,14 @@ export default function StageView({
   // Full song: the chart fits one screen in columns like a paper chart (pages below the
   // smallest size), never scrolls. Stage opens in it unless the player picked Scrolling; from
   // Scrolling, "Full song" opens it for this visit (peek, kept across a setlist's songs).
+  // Words (Chart · Lyrics · Both) for library songs only, never in the Full song pop-up. Full
+  // song is numbers only: a song showing Lyrics or Both opens in Scrolling instead.
+  const lyr = useLyrics(slug, s.view, { enabled: !mine && !popup });
   const layout = usePref(PREF.layout);
   const peekPref = usePref(PREF.fullPeek, "session") === "1";
-  const peek = !popup && !stageFull(layout) && peekPref;
-  const whole = !!popup || stageFull(layout) || peek;
+  const peek = !popup && !lyr.on && !stageFull(layout) && peekPref;
+  const whole = !!popup || (!lyr.on && stageFull(layout)) || peek;
   const setPeek = (v: boolean) => setPref(PREF.fullPeek, v ? "1" : null, "session");
-  // Words with the chart (Chart · Lyrics · Both). The player's own uploads have none (library
-  // songs only). Full song draws Both as a line under each row, Scrolling puts words under bars.
-  const lyr = useLyrics(slug, s.view, { enabled: !mine, whole });
   const lyricRows = lyr.rows; // lines on/off or moved: fit the text again
   const lyricShape = lyr.on ? lyr.shape : null; // view changed: fit again too
   const isPopup = !!popup;
@@ -502,7 +502,7 @@ export default function StageView({
             Edit
           </button>
         )}
-        {!popup && (peek || !whole) && (
+        {!popup && !lyr.on && (peek || !whole) && (
           <button onClick={() => setPeek(!peek)} aria-pressed={peek} className={`${quiet} text-bb-chart-white`}>
             {peek ? "Scrolling" : "Full song"}
           </button>
@@ -561,7 +561,6 @@ export default function StageView({
             next={popup ? null : set ? (set.next ?? null) : (nav.next?.title ?? null)}
             pagerRef={pager}
             head={<PaperHead view={view} title={title} artist={artist} fontFamily={FONTS[s.font].css} className="mb-3" />}
-            lyrics={lyr.chart}
           />
         ) : (
           <>
@@ -586,7 +585,7 @@ export default function StageView({
         {panel && (
           <div className="bb-panel mx-2 mb-2 max-h-[65dvh] overflow-y-auto border border-bb-rule-gray p-4">
             <div className="mb-4 flex flex-wrap items-center gap-2">
-              <DisplayControls s={s} layout={popup ? false : { full: whole, onPick: () => setPeek(false) }} />
+              <DisplayControls s={s} layout={popup || lyr.on ? false : { full: whole, onPick: () => setPeek(false) }} />
             </div>
             {whole ? (
               <p className="mb-4 text-base text-bb-cue-gray">Full song sizes the text to fit the screen. Change the smallest size in Settings.</p>
