@@ -120,7 +120,9 @@ Smaller issues found along the way. One line each. Blockers never go here.
 - First-visit / Settings sheets: no focus trap and no focus return to the gear on close; make the page behind inert while open.
 - Numbers/Chords sync on a shared phone: the previous player's newer device choice is copied into the next player's account at sign-in.
 - /api/lyrics per-visitor limit (lib/lyrics/limit.ts) is kept in each server instance's memory, so on Vercel each instance counts on its own; move it to a shared store if abuse shows up.
-- Lyrics views: Both (Scrolling) places words by spreading syllables over each line's bars; players can't yet drag a word to another bar, and shared placements (3 players agree) aren't built.
+- Lyrics views: Both (Scrolling) places words by spreading syllables over each line's bars; the Adjust word boxes are equal-width, not lined up exactly under the bar cells.
+- Shared lyric placements: saving Adjust copies the agreed default into the player's own record (counts as a vote for it); a player can't take a line's word moves back to automatic once shared, only move them.
+- Shared lyric placements reach a phone with the lyrics (/api/lyrics), so a phone's offline copy keeps the default from its last fetch.
 - Lyrics views: the old per-song Lyrics on/off (lyrics_song_prefs.shown, bb.lyrics.song.*.shown) is no longer read; drop the column once nothing writes it.
 - Lyrics views: a song's own view pick is device-only (bb.view.<slug>); only the Default view follows the account.
 - Stage mode: the Chart · Lyrics · Both picker stays visible in the header; make it auto-hide with the other stage controls.

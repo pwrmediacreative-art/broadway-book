@@ -46,7 +46,13 @@ export async function GET(request: Request) {
   if (song.hidden) return reply({ status: "hidden", ...base });
   try {
     const found = await findLyrics(song.title, song.artist, song.lrclib_id);
-    return reply(found ? { status: "ok", ...base, ...found } : { status: "none", ...base });
+    if (!found) return reply({ status: "none", ...base });
+    // Everyone's agreed placements for this record (numbers only; lyrics_shared). Sent with the
+    // words so the phone's offline copy has them too. A failure just means no shared default.
+    const { data: agreed } = await db.rpc("lyrics_shared", { p_slug: slug, p_lrclib_id: found.source.id });
+    const row = (agreed as { placements: number[] | null; word_bars: number[] | null }[] | null)?.[0];
+    const shared = { placements: row?.placements ?? [], wordBars: row?.word_bars ?? [] };
+    return reply({ status: "ok", ...base, ...found, shared });
   } catch {
     return reply({ status: "error", ...base }, 502);
   }

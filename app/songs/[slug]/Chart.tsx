@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { Fragment, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import {
   barScale,
   layoutRow,
@@ -14,7 +14,7 @@ import {
   type Hairpin,
   type Note,
 } from "@/lib/chart";
-import { rowKey, type Placed } from "@/lib/lyrics/place";
+import { rowKey, splitWords, type Placed } from "@/lib/lyrics/place";
 
 // Every size below is in em, relative to the chart's font size, so the whole chart
 // scales together (song page: fixed size; stage mode: auto-fit or the player's size).
@@ -441,7 +441,17 @@ export interface ChartLyrics {
    *  bar it's sung in (Scrolling); only: words alone, section by section (Lyrics view). */
   mode: "under" | "over" | "only";
   /** "Adjust lyrics": tap a line to pick it, drag it onto another bar row to move it. */
-  adjust?: { selected: number | null; pick: (line: number) => void; drop: (line: number, rowKey: string) => void };
+  adjust?: {
+    selected: number | null;
+    pick: (line: number) => void;
+    drop: (line: number, rowKey: string) => void;
+    /** Both / Scrolling: drag a word to another bar of its row, or tap it for ◀ ▶. */
+    words?: {
+      selected: { line: number; word: number } | null;
+      pick: (line: number, word: number) => void;
+      move: (line: number, word: number, bar: number) => void;
+    };
+  };
 }
 
 // Small next to the chart, never under 14px; scales with the chart so it pages and fits with it.
@@ -516,7 +526,10 @@ function withLyrics(
             (lyrics.adjust ? (
               <div className={`${LYRIC} flex flex-col gap-1`}>
                 {placed.map((p) => (
-                  <AdjustLine key={p.line} p={p} adjust={lyrics.adjust!} />
+                  <Fragment key={p.line}>
+                    <AdjustLine p={p} adjust={lyrics.adjust!} />
+                    {lyrics.adjust!.words && <AdjustWords p={p} cols={l.bars.length} words={lyrics.adjust!.words} />}
+                  </Fragment>
                 ))}
               </div>
             ) : (
@@ -613,5 +626,116 @@ function AdjustLine({ p, adjust }: { p: Placed; adjust: NonNullable<ChartLyrics[
       </span>
       <span className="min-w-0 break-words">{p.text}</span>
     </button>
+  );
+}
+
+/** A line's words in "Adjust lyrics" (Both / Scrolling): one box per bar of its row, each word in
+ *  the bar it's sung in. Drag a word to another box, tap it for ◀ ▶, or use the arrow keys. Words
+ *  stay in their own row; the ones around a moved word move along (lib/lyrics/place moveWord). */
+function AdjustWords({
+  p,
+  cols,
+  words,
+}: {
+  p: Placed;
+  cols: number;
+  words: NonNullable<NonNullable<ChartLyrics["adjust"]>["words"]>;
+}) {
+  const list = splitWords(p.text);
+  const grid = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; x: number; y: number; moved: boolean; word: number; over: number | null } | null>(null);
+  const [shift, setShift] = useState<{ word: number; x: number; y: number } | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const barAt = (x: number) => {
+    const cells = grid.current?.querySelectorAll<HTMLElement>("[data-word-bar]") ?? [];
+    for (const c of cells) {
+      const b = c.getBoundingClientRect();
+      if (x >= b.left && x <= b.right) return Number(c.dataset.wordBar);
+    }
+    return null;
+  };
+  const end = () => {
+    drag.current = null;
+    setShift(null);
+    setOver(null);
+  };
+  return (
+    <div ref={grid} className="grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.max(1, cols)}, minmax(0, 1fr))` }}>
+      {Array.from({ length: cols }, (_, bar) => (
+        <div
+          key={bar}
+          data-word-bar={bar}
+          className={`flex min-h-11 min-w-0 flex-wrap content-start gap-1 border border-dashed p-0.5 ${
+            over === bar ? "border-bb-downbeat-amber bg-bb-downbeat-amber/15" : "border-bb-rule-gray"
+          }`}
+        >
+          {list.map((w, i) => {
+            if ((p.wordBar[i] ?? 0) !== bar) return null;
+            const picked = words.selected?.line === p.line && words.selected.word === i;
+            const moving = shift?.word === i;
+            return (
+              <button
+                key={i}
+                type="button"
+                aria-pressed={picked}
+                aria-label={`Word ${i + 1} of line ${p.line + 1}, bar ${bar + 1}${picked ? ", picked" : ""}`}
+                className={`relative min-h-11 min-w-0 touch-none select-none break-all border px-1.5 text-left text-bb-chart-white ${
+                  picked ? "border-bb-downbeat-amber bg-bb-downbeat-amber/15" : "border-bb-rule-gray bg-bb-case-charcoal"
+                } ${moving ? "z-30" : ""}`}
+                style={moving ? { transform: `translate(${shift.x}px, ${shift.y}px)` } : undefined}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  if (e.button !== 0) return;
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // pointer already gone
+                  }
+                  drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, word: i, over: null };
+                }}
+                onPointerMove={(e) => {
+                  const d = drag.current;
+                  if (!d || d.id !== e.pointerId) return;
+                  e.stopPropagation();
+                  const x = e.clientX - d.x;
+                  const y = e.clientY - d.y;
+                  if (!d.moved && Math.hypot(x, y) < 8) return;
+                  d.moved = true;
+                  setShift({ word: i, x, y });
+                  d.over = barAt(e.clientX);
+                  setOver(d.over);
+                }}
+                onPointerUp={(e) => {
+                  e.stopPropagation();
+                  const d = drag.current;
+                  end();
+                  if (!d) return;
+                  if (!d.moved) words.pick(p.line, i);
+                  else if (d.over != null && d.over !== bar) words.move(p.line, i, d.over);
+                }}
+                onPointerCancel={(e) => {
+                  e.stopPropagation();
+                  end();
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (e.detail === 0) words.pick(p.line, i); // keyboard (Enter / Space)
+                }}
+                onKeyDown={(e) => {
+                  const d = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+                  if (!d) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const to = bar + d;
+                  if (to >= 0 && to < cols) words.move(p.line, i, to);
+                }}
+              >
+                {w}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </div>
   );
 }

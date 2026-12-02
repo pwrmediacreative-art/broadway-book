@@ -9,8 +9,10 @@ import type { LyricLine } from "@/lib/lyrics/match";
 import { readPref, setPref } from "@/lib/prefs";
 
 export type Source = { provider: string; id: number; title: string; artist: string; album: string | null };
+/** Everyone's agreed placements for this lyrics record (numbers only, lyrics_shared). */
+export type Shared = { placements: number[]; wordBars: number[] };
 export type Answer =
-  | { status: "ok"; text: string; lines?: LyricLine[]; synced?: boolean; source: Source; admin: boolean; songId?: string; pinned?: number | null }
+  | { status: "ok"; text: string; lines?: LyricLine[]; synced?: boolean; source: Source; admin: boolean; songId?: string; pinned?: number | null; shared?: Shared }
   | { status: "none" | "hidden"; admin?: boolean; songId?: string; pinned?: number | null }
   | { status: "off" | "error" };
 

@@ -1,7 +1,7 @@
 "use client";
 
 // A player's own lyrics choices (Q18): per song, Lyrics on/off and where they moved lines in
-// "Adjust lyrics"; per player, the desktop "Side panel" switch. Never lyric text: line numbers
+// "Adjust lyrics" (and, in Both, which bar of its row each word sits under); per player, the desktop "Side panel" switch. Never lyric text: line numbers
 // and bar-row references (integers, lib/lyrics/place.ts) only.
 // Signed out: this device only. Signed in: the account (lyrics_mine / lyrics_save_mine,
 // user_prefs.lyrics_panel) plus a device copy for offline; the newest change wins.
@@ -13,11 +13,12 @@ import { PREF, readPref, setPref, usePref } from "@/lib/prefs";
 export interface Mine {
   shown: boolean;
   placements: number[]; // flat [line, label hash, nth, bar row] x n (encodePlacements)
+  wordBars: number[]; // flat [line, word, bar] x n, sorted (encodeWordBars): words moved to another bar of their row
   lrclib: number | null; // the lyrics record the placements were made against
   at: string | null; // when this player last changed it (null = never)
   songId?: string | null; // known once the account answered
 }
-const EMPTY: Mine = { shown: false, placements: [], lrclib: null, at: null };
+const EMPTY: Mine = { shown: false, placements: [], wordBars: [], lrclib: null, at: null };
 
 const key = (uid: string | null, slug: string) => PREF.lyricsSong(uid ?? "out", slug);
 
@@ -28,6 +29,7 @@ function parse(raw: string | null): Mine {
     return {
       shown: v.shown === true,
       placements: Array.isArray(v.placements) ? v.placements.filter(Number.isInteger) : [],
+      wordBars: Array.isArray(v.wordBars) ? v.wordBars.filter(Number.isInteger) : [],
       lrclib: Number.isInteger(v.lrclib) ? v.lrclib : null,
       at: typeof v.at === "string" ? v.at : null,
       songId: typeof v.songId === "string" ? v.songId : null,
@@ -54,6 +56,7 @@ async function push(songId: string, m: Mine) {
     p_placements: m.placements,
     p_lrclib_id: m.lrclib,
     p_at: m.at ?? new Date().toISOString(),
+    p_word_bars: m.wordBars,
   });
   if (error) throw new Error(error.message);
 }
@@ -68,7 +71,7 @@ export async function saveMine(uid: string | null, slug: string, patch: Partial<
   else syncing.delete(key(uid, slug)); // sync again once online / once the song's id is known
 }
 
-type MineRow = { song_id: string; shown: boolean | null; placements: number[] | null; lrclib_id: number | null; changed_at: string | null };
+type MineRow = { song_id: string; shown: boolean | null; placements: number[] | null; word_bars: number[] | null; lrclib_id: number | null; changed_at: string | null };
 
 /** Signed in: line up this device and the account for one song, newest change wins. Once per
  *  song per page load; never throws. */
@@ -83,7 +86,7 @@ export function syncMine(uid: string, slug: string): Promise<void> {
       if (!row) return;
       const dev = readMine(uid, slug);
       const acc: Mine | null = row.changed_at
-        ? { shown: row.shown === true, placements: row.placements ?? [], lrclib: row.lrclib_id ?? null, at: row.changed_at }
+        ? { shown: row.shown === true, placements: row.placements ?? [], wordBars: row.word_bars ?? [], lrclib: row.lrclib_id ?? null, at: row.changed_at }
         : null;
       if (acc && (!dev.at || Date.parse(acc.at!) >= Date.parse(dev.at))) writeMine(uid, slug, { ...acc, songId: row.song_id });
       else {

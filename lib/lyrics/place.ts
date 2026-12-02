@@ -23,12 +23,19 @@ export interface Placed {
   text: string;
   moved: boolean; // the player put it here ("Adjust lyrics")
   bars: string[]; // its words split over the row's bars (words over bars), one entry per bar
+  wordBar: number[]; // the bar (0 = first of the row) each word sits under, in word order (splitWords)
 }
+
+/** Word moves for one song: line → (word → bar of its row). Only numbers, never text. */
+export type WordPins = ReadonlyMap<number, ReadonlyMap<number, number>>;
 
 // Upper bounds the database checks too (lyrics_song_prefs.placements).
 export const MAX_NTH = 49;
 export const MAX_ROW = 199;
 export const MAX_LABELS = 64; // different section labels in one song's placements
+export const MAX_WORD = 199; // lyrics_song_prefs.word_bars: word 0..199, bar 0..63, at most 1000 words
+export const MAX_BAR = 63;
+export const MAX_WORD_PINS = 1000;
 
 export const rowKey = (section: number, row: number) => `${section}.${row}`;
 const baseLabel = (label: string) => label.replace(/ x\d+$/, "");
@@ -136,22 +143,59 @@ export function syllables(word: string): number {
   return Math.max(1, w.replace(/e$/, "").match(/[aeiouy]+/g)?.length ?? 0);
 }
 
-/** A line's words split over `bars` bars, sung from bar offset `from` to `to`: syllables are
- *  spread evenly over that stretch and each word goes in the bar it starts in (where a chord sheet puts the chord over it). */
-export function wordsOverBars(text: string, bars: number, from = 0, to = bars): string[] {
+/** A line's words, in the order word numbers count them (word moves are saved by number). */
+export const splitWords = (text: string) => text.split(/\s+/).filter(Boolean);
+
+/** The bar each word of a line starts in, sung over `bars` bars from bar offset `from` to `to`:
+ *  syllables are spread evenly over that stretch (where a chord sheet puts the chord over it). */
+export function wordBarsOf(text: string, bars: number, from = 0, to = bars): number[] {
   if (bars <= 0) return [];
-  const out: string[][] = Array.from({ length: bars }, () => []);
-  const words = text.split(/\s+/).filter(Boolean);
-  const syl = words.map(syllables);
+  const syl = splitWords(text).map(syllables);
   const total = syl.reduce((a, b) => a + b, 0);
   const span = Math.max(0, to - from);
   let before = 0;
-  words.forEach((w, i) => {
+  return syl.map((n) => {
     const start = before / total;
-    before += syl[i];
-    out[Math.min(bars - 1, Math.max(0, Math.floor(from + start * span)))].push(w);
+    before += n;
+    return Math.min(bars - 1, Math.max(0, Math.floor(from + start * span)));
   });
+}
+
+/** Words grouped by bar: one string per bar ("" where nothing starts). */
+export function joinByBar(text: string, wordBar: readonly number[], bars: number): string[] {
+  const out: string[][] = Array.from({ length: Math.max(0, bars) }, () => []);
+  splitWords(text).forEach((w, i) => out[wordBar[i]]?.push(w));
   return out.map((ws) => ws.join(" "));
+}
+
+/** A line's words split over `bars` bars (see wordBarsOf). */
+export function wordsOverBars(text: string, bars: number, from = 0, to = bars): string[] {
+  if (bars <= 0) return [];
+  return joinByBar(text, wordBarsOf(text, bars, from, to), bars);
+}
+
+/** Moved words applied to a line's automatic bars, in word order. Words keep their order, so
+ *  the words after a moved word never sit in an earlier bar and the words before it never in a
+ *  later one (they move along). A move to a bar the row no longer has, or of a word the line no
+ *  longer has, is left out (that word goes back to its automatic bar). */
+export function pinWords(base: readonly number[], pins: ReadonlyMap<number, number> | undefined, bars: number): number[] {
+  const out = [...base];
+  if (!pins) return out;
+  for (const [w, b] of [...pins].sort((a, c) => a[0] - c[0])) {
+    if (w < 0 || w >= out.length || b < 0 || b >= bars) continue;
+    out[w] = b;
+    for (let j = w + 1; j < out.length; j++) out[j] = Math.max(out[j], b);
+    for (let j = 0; j < w; j++) out[j] = Math.min(out[j], b);
+  }
+  return out;
+}
+
+/** One line's moves after the player put word `w` in bar `b`: moves that would now be out of
+ *  order follow it (a later word pinned to an earlier bar goes to `b`, and the other way). */
+export function moveWord(pins: ReadonlyMap<number, number> | undefined, w: number, b: number): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const [j, x] of pins ?? []) out.set(j, j > w ? Math.max(x, b) : j < w ? Math.min(x, b) : x);
+  return out.set(w, b);
 }
 
 /**
@@ -159,7 +203,7 @@ export function wordsOverBars(text: string, bars: number, from = 0, to = bars): 
  * first-pass line, then its second. A moved line stays where the player put it while that bar
  * row still exists; when an edit removed the row, it goes back to its automatic place.
  */
-export function placeLines(view: ChartView, lines: LyricLine[], moved: ReadonlyMap<number, RowRef>): Map<string, Placed[]> {
+export function placeLines(view: ChartView, lines: LyricLine[], moved: ReadonlyMap<number, RowRef>, pins?: WordPins): Map<string, Placed[]> {
   const rows = barRows(view);
   const auto = autoSpots(view, lines, rows);
   const out = new Map<string, Placed[]>();
@@ -170,8 +214,9 @@ export function placeLines(view: ChartView, lines: LyricLine[], moved: ReadonlyM
     if (k < 0) return;
     const n = rows[k].bars;
     const list = out.get(rows[k].key) ?? [];
-    const bars = at >= 0 ? wordsOverBars(l.text, n) : wordsOverBars(l.text, n, auto[i].from, auto[i].to);
-    list.push({ line: i, text: l.text, moved: at >= 0, bars });
+    const base = at >= 0 ? wordBarsOf(l.text, n) : wordBarsOf(l.text, n, auto[i].from, auto[i].to);
+    const wordBar = pinWords(base, pins?.get(i), n);
+    list.push({ line: i, text: l.text, moved: at >= 0, bars: joinByBar(l.text, wordBar, n), wordBar });
     out.set(rows[k].key, list);
   });
   for (const list of out.values()) list.sort((a, b) => a.line - b.line);
@@ -202,4 +247,43 @@ export function decodePlacements(flat: readonly number[] | null | undefined): Ma
     if ([line, h, n, r].every(Number.isInteger)) out.set(line, { h, n, r });
   }
   return out;
+}
+
+/** Saved form of word moves: a flat list of integers, 3 per moved word: line, word, bar, in
+ *  (line, word) order (what lyrics_song_prefs.word_bars accepts). */
+export function encodeWordBars(pins: WordPins): number[] {
+  const out: number[] = [];
+  for (const [line, words] of [...pins].sort((a, b) => a[0] - b[0])) {
+    if (!Number.isInteger(line) || line < 0 || line >= MAX_LINES) continue;
+    for (const [w, b] of [...words].sort((a, c) => a[0] - c[0])) {
+      if (!Number.isInteger(w) || !Number.isInteger(b) || w < 0 || w > MAX_WORD || b < 0 || b > MAX_BAR) continue;
+      if (out.length >= MAX_WORD_PINS * 3) return out;
+      out.push(line, w, b);
+    }
+  }
+  return out;
+}
+
+export function decodeWordBars(flat: readonly number[] | null | undefined): Map<number, Map<number, number>> {
+  const out = new Map<number, Map<number, number>>();
+  if (!Array.isArray(flat)) return out;
+  for (let i = 0; i + 2 < flat.length; i += 3) {
+    const [line, w, b] = flat.slice(i, i + 3);
+    if (![line, w, b].every(Number.isInteger)) continue;
+    const m = out.get(line) ?? new Map<number, number>();
+    out.set(line, m.set(w, b));
+  }
+  return out;
+}
+
+/** Everyone's agreed placements under the player's own: the player's moved lines win line by
+ *  line, and their word moves win for every line they moved any word in. */
+export function mergePlacements(
+  shared: { moved: ReadonlyMap<number, RowRef>; pins: WordPins },
+  mine: { moved: ReadonlyMap<number, RowRef>; pins: WordPins },
+): { moved: Map<number, RowRef>; pins: Map<number, Map<number, number>> } {
+  const pins = new Map<number, Map<number, number>>();
+  for (const [l, m] of shared.pins) pins.set(l, new Map(m));
+  for (const [l, m] of mine.pins) pins.set(l, new Map(m));
+  return { moved: new Map([...shared.moved, ...mine.moved]), pins };
 }
