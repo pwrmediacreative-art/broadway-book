@@ -90,9 +90,6 @@ export default function StageView({
   // The player's own version, if they have one (one tap on the chip flips to public).
   const pick = usePickedChart(slug, chartText);
   const s = useChartState(slug, pick.text, set?.keyCtl);
-  // Lyrics under the bar rows (Q18). The player's own uploads have none (library songs only).
-  const lyr = useLyrics(slug, s.view, { enabled: !mine });
-  const lyricRows = lyr.rows; // lines on/off or moved: fit the text again
   const nav = useSongNav(slug, neighbors);
   useEffect(() => {
     if (!mine) recordRecent(slug);
@@ -109,6 +106,11 @@ export default function StageView({
   const peek = !popup && !stageFull(layout) && peekPref;
   const whole = !!popup || stageFull(layout) || peek;
   const setPeek = (v: boolean) => setPref(PREF.fullPeek, v ? "1" : null, "session");
+  // Words with the chart (Chart · Lyrics · Both). The player's own uploads have none (library
+  // songs only). Full song draws Both as a line under each row, Scrolling puts words under bars.
+  const lyr = useLyrics(slug, s.view, { enabled: !mine, whole });
+  const lyricRows = lyr.rows; // lines on/off or moved: fit the text again
+  const lyricShape = lyr.on ? lyr.shape : null; // view changed: fit again too
   const isPopup = !!popup;
   const [editing, setEditing] = useState(false);
   const canEdit = useCanEdit(edit);
@@ -184,7 +186,7 @@ export default function StageView({
     size = Math.floor(size);
     set(size);
     setAutoSize(size);
-  }, [manual, s.view, s.chords, s.font, tick, lyricRows]);
+  }, [manual, s.view, s.chords, s.font, tick, lyricRows, lyricShape]);
 
   // --- scrolling ------------------------------------------------------------------------
   const [scrollable, setScrollable] = useState(false);
@@ -197,7 +199,7 @@ export default function StageView({
     const dist = el.offsetHeight + PAD_Y - box.clientHeight;
     setScrollable(dist > 2);
     setSuggested(suggestSpeed(s.view, dist, fontPx));
-  }, [fontPx, s.view, s.chords, s.font, tick, autoSize, lyricRows]);
+  }, [fontPx, s.view, s.chords, s.font, tick, autoSize, lyricRows, lyricShape]);
 
   const savedSongSpeed = num(usePref(PREF.songSpeed(slug)));
   const savedDeviceSpeed = num(usePref(PREF.speed));

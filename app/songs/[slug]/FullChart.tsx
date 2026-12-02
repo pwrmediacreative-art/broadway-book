@@ -55,6 +55,7 @@ export default function FullChart({
   const [pg, setPg] = useState<{ view: ChartView; page: number }>({ view, page: 0 });
   const page = pg.view === view && fit ? Math.min(pg.page, fit.pages - 1) : 0;
   const lyricRows = lyrics?.rows ?? null; // new lines (on/off, moved) = fit again
+  const lyricShape = lyrics?.mode ?? null; // view changed (Both / Lyrics) = fit again
 
   // Re-fit when the box changes size (rotation, window resize, lyrics side panel).
   useEffect(() => {
@@ -119,7 +120,7 @@ export default function FullChart({
     const gap = GAP_EM * px;
     const pages = Math.max(1, Math.ceil((c.scrollWidth + gap - 1) / (W + gap)));
     setFit({ size: px, cols, pages, w: W });
-  }, [view, chords, fontFamily, fontWeight, minPx, size, lyricRows]);
+  }, [view, chords, fontFamily, fontWeight, minPx, size, lyricRows, lyricShape]);
 
   // Page turns for keys, pedals, swipes and edge taps (StageView asks before changing song).
   // Reads refs, so two quick presses in one frame both count.

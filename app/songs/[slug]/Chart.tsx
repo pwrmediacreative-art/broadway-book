@@ -216,7 +216,7 @@ function barIds(view: ChartView, hold: HoldMarks | undefined, play?: PlayMarks):
   return { ids, hold, play };
 }
 
-function Line({ line, chords, bars, paper }: { line: GridLine; chords: boolean; bars?: BarIds; paper?: boolean }) {
+function Line({ line, chords, bars, paper, words }: { line: GridLine; chords: boolean; bars?: BarIds; paper?: boolean; words?: string[][] }) {
   if (!line.bars.length) {
     return (
       <div className="flex flex-wrap items-center gap-[0.25em]">
@@ -287,8 +287,35 @@ function Line({ line, chords, bars, paper }: { line: GridLine; chords: boolean; 
       {line.hairpins.map((h, i) => (
         <Wedge key={`h${i}`} h={h} />
       ))}
+      {words?.map((row, w) =>
+        row.map((text, col) =>
+          text ? (
+            <p
+              key={`w${w}-${col}`}
+              className={`${LYRIC} min-w-0 break-words text-bb-chart-white`}
+              style={{ gridColumn: (line.bars[col]?.col ?? col) + 1, gridRow: 5 + w }}
+            >
+              {text}
+            </p>
+          ) : null,
+        ),
+      )}
     </div>
   );
+}
+
+/** Words over bars: the row's lines packed into as few word rows as fit (a line that only
+ *  fills bars 1–2 and the next that fills 3–4 share one), in line order. */
+function packWords(placed: Placed[], cols: number): string[][] {
+  const out: string[][] = [];
+  for (const p of placed) {
+    const used = p.bars.map((t, i) => (t ? i : -1)).filter((i) => i >= 0);
+    if (!used.length) continue;
+    let row = out.find((r) => used.every((i) => !r[i]) && Math.min(...used) > r.findLastIndex((t) => !!t));
+    if (!row) out.push((row = Array.from({ length: cols }, () => "")));
+    used.forEach((i) => (row![i] = p.bars[i]));
+  }
+  return out;
 }
 
 export default function Chart({
@@ -392,8 +419,10 @@ export default function Chart({
                       </button>
                     );
                   })
-                : lyrics
-                  ? withLyrics(i, s.rows, lyrics, (line, key) => <Line key={key} line={line} chords={chords} bars={bars} paper={paper} />)
+                : lyrics?.mode === "only" && !lyrics.adjust
+                  ? wordsOnly(i, s.rows, s.repeat, lyrics)
+                  : lyrics
+                  ? withLyrics(i, s.rows, lyrics, (line, key, words) => <Line key={key} line={line} chords={chords} bars={bars} paper={paper} words={words} />)
                   : s.rows.flatMap((row, j) =>
                       layoutRow(row).map((line, k) => <Line key={`${j}-${k}`} line={line} chords={chords} bars={bars} paper={paper} />),
                     )}
@@ -408,6 +437,9 @@ export default function Chart({
 /** Lyric lines for the chart (Q18): under each bar row, keyed "section.row" (lib/lyrics/place). */
 export interface ChartLyrics {
   rows: ReadonlyMap<string, Placed[]>;
+  /** under: a line of words under each bar row (Full song, "Split"); over: each word under the
+   *  bar it's sung in (Scrolling); only: words alone, section by section (Lyrics view). */
+  mode: "under" | "over" | "only";
   /** "Adjust lyrics": tap a line to pick it, drag it onto another bar row to move it. */
   adjust?: { selected: number | null; pick: (line: number) => void; drop: (line: number, rowKey: string) => void };
 }
@@ -415,10 +447,45 @@ export interface ChartLyrics {
 // Small next to the chart, never under 14px; scales with the chart so it pages and fits with it.
 const LYRIC = "font-bb-ui font-normal leading-snug text-[length:max(0.875rem,0.32em)]";
 
+// Lyrics view: the words are the page, so they're bigger than under the chart (never under 14px).
+const WORDS = "font-bb-ui font-normal leading-snug text-[length:max(0.875rem,0.55em)]";
+
+/** Lyrics view: a section's words in singing order, no bars. A section nobody sings in (a solo,
+ *  the intro) shows how long it is instead, so the singer knows how long to wait. */
+function wordsOnly(section: number, rows: CellView[][], repeat: number, lyrics: ChartLyrics): ReactNode[] {
+  const prefix = `${section}.`;
+  const lines = [...lyrics.rows].filter(([k]) => k.startsWith(prefix)).flatMap(([, list]) => list);
+  if (!lines.length) {
+    const n = rows.flat().filter((c) => c.kind === "bar").length * Math.max(1, repeat);
+    return [
+      <p key="n" className={`${WORDS} italic text-bb-cue-gray`}>
+        {n === 1 ? "1 bar" : `${n} bars`}
+      </p>,
+    ];
+  }
+  return [
+    <div key="w" className={`${WORDS} flex flex-col text-bb-chart-white`}>
+      {lines
+        .sort((a, b) => a.line - b.line)
+        .map((p) => (
+          <p key={p.line} className="break-words">
+            {p.text}
+          </p>
+        ))}
+    </div>,
+  ];
+}
+
 /** A section's grid lines, each bar row wrapped with the lyric lines that go under it. */
-function withLyrics(section: number, rows: CellView[][], lyrics: ChartLyrics, line: (l: GridLine, key: string) => ReactNode): ReactNode[] {
+function withLyrics(
+  section: number,
+  rows: CellView[][],
+  lyrics: ChartLyrics,
+  line: (l: GridLine, key: string, words?: string[][]) => ReactNode,
+): ReactNode[] {
   const out: ReactNode[] = [];
   let r = 0;
+  const over = lyrics.mode === "over" && !lyrics.adjust;
   rows.forEach((row, j) =>
     layoutRow(row).forEach((l, k) => {
       const key = `${j}-${k}`;
@@ -428,6 +495,16 @@ function withLyrics(section: number, rows: CellView[][], lyrics: ChartLyrics, li
       }
       const at = rowKey(section, r++);
       const placed = lyrics.rows.get(at) ?? [];
+      if (over) {
+        // Each word under its bar: the bar grid's columns carry the words, so bars stay lined up.
+        const words = placed.length ? packWords(placed, l.bars.length) : undefined;
+        out.push(
+          <div key={key} data-lyric-row={at} className={words ? "pb-[0.15em]" : undefined}>
+            {line(l, "l", words)}
+          </div>,
+        );
+        return;
+      }
       out.push(
         <div
           key={key}

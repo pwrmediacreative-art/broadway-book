@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { clampStageSize } from "@/lib/chart";
 import { setDisplay, type Display } from "@/lib/display";
+import { MODES, setDefaultMode, useDefaultMode } from "@/lib/lyrics/view";
 import { useNavMe } from "@/lib/nav/me";
 import { OFFLINE_MSG, useOffline } from "@/lib/offline/status";
 import { PREF, setPref, stageFull, usePref } from "@/lib/prefs";
@@ -35,6 +36,30 @@ export function DisplayPicker({ onPick, autoFocus = false }: { onPick?: (v: Disp
   );
 }
 
+/** Default view: what a song opens in (Chart · Lyrics · Both). A song's own pick still wins. */
+function ViewSetting({ uid }: { uid: string | null }) {
+  const cur = useDefaultMode();
+  return (
+    <>
+      <h2 className="mb-2 mt-10 text-xl font-bold">Default view</h2>
+      <div className="flex" role="group" aria-label="Default view">
+        {MODES.map((m, i) => (
+          <button
+            key={m.id}
+            type="button"
+            onClick={() => setDefaultMode(uid, m.id)}
+            aria-pressed={cur === m.id}
+            className={`bb-btn h-12 flex-1 px-3 text-lg font-semibold ${i === 0 ? "rounded-r-none" : i === MODES.length - 1 ? "rounded-l-none" : "rounded-none"} ${cur === m.id ? "bb-on" : "bb-btn-secondary"}`}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-base text-bb-cue-gray">Chart is numbers or chords only. Lyrics is the words. Both puts the words with the chart. A song&apos;s own view picker still changes it for that song.</p>
+    </>
+  );
+}
+
 /** The Settings tab (/settings): reading, display, account, and links for admins. Works signed in or out, and offline. */
 export default function SettingsView() {
   const me = useNavMe();
@@ -46,6 +71,7 @@ export default function SettingsView() {
       <h2 className="mb-2 text-xl font-bold">How do you read charts?</h2>
       <DisplayPicker />
       <p className="mt-2 text-base text-bb-cue-gray">The default on every chart, stage mode and setlists. The 123 / ABC switch on a song still flips it.</p>
+      <ViewSetting uid={me?.id ?? null} />
       <LayoutSetting />
       <StageSize />
 

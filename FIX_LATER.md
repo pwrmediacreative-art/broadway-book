@@ -119,8 +119,11 @@ Smaller issues found along the way. One line each. Blockers never go here.
 - Renames: old song links redirect inside the streamed page (HTTP 200 + client redirect), not with a 308 status; fine in browsers, link previews see the old page shell.
 - First-visit / Settings sheets: no focus trap and no focus return to the gear on close; make the page behind inert while open.
 - Numbers/Chords sync on a shared phone: the previous player's newer device choice is copied into the next player's account at sign-in.
-- /api/lyrics has no per-visitor rate limit (fine while lyrics are admins-only); add one before opening lyrics to signed-in players or everyone.
-- Stage mode: the Lyrics button (Q7) stays visible; make it auto-hide with the other stage controls.
+- /api/lyrics per-visitor limit (lib/lyrics/limit.ts) is kept in each server instance's memory, so on Vercel each instance counts on its own; move it to a shared store if abuse shows up.
+- Lyrics views: Both (Scrolling) places words by spreading syllables over each line's bars; players can't yet drag a word to another bar, and shared placements (3 players agree) aren't built.
+- Lyrics views: the old per-song Lyrics on/off (lyrics_song_prefs.shown, bb.lyrics.song.*.shown) is no longer read; drop the column once nothing writes it.
+- Lyrics views: a song's own view pick is device-only (bb.view.<slug>); only the Default view follows the account.
+- Stage mode: the Chart · Lyrics · Both picker stays visible in the header; make it auto-hide with the other stage controls.
 - My notes (/notes) isn't saved for offline use (not in SHELLS); flags links open fine online.
 - Whole song: the road map strip has a `current` slot but nothing lights it yet (auto-scroll is off in Whole song; audio sync lives on the upload page).
 - Setlist Edit sheet: move focus into the sheet on open and back to the ⋯ button on close; Undo keeps only the last removal (a second remove within 8s replaces it).

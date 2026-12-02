@@ -14,6 +14,7 @@ import { dropSets, META, rawSavedSet, savedSetKeys, saveSet, saveSummaries, setK
 import { nextSince, planSync, songSig, type SavedSong } from "./plan";
 import { isNetworkError, isOffline, reportOffline } from "./status";
 import { knownUserId } from "./user";
+import { prefetchLyrics } from "@/lib/lyrics/cache";
 
 export interface SyncStatus {
   ready: boolean; // false until the phone's saved state has been read
@@ -130,6 +131,19 @@ async function syncSetlists(): Promise<void> {
   }
 }
 
+/** Lyrics for the songs in the player's saved setlists, kept on this phone so the words are
+ *  there on a stage with no signal (lib/lyrics/cache.ts; the server decides who gets them). */
+async function syncSetLyrics(): Promise<void> {
+  const uid = await knownUserId(browserClient());
+  if (!uid) return;
+  const slugs = new Set<string>();
+  for (const key of await savedSetKeys(`set:u:${uid}:`)) {
+    const set = (await rawSavedSet(key)) as { items?: { slug?: string | null }[] } | null;
+    for (const i of set?.items ?? []) if (i.slug) slugs.add(i.slug);
+  }
+  if (slugs.size) await prefetchLyrics([...slugs]);
+}
+
 let running: Promise<void> | null = null;
 export let lastTry = 0;
 
@@ -139,7 +153,7 @@ export function runSync(): Promise<void> {
   lastTry = Date.now();
   running = (async () => {
     if (isOffline()) return;
-    for (const job of [syncCharts, syncSetlists, syncMine]) {
+    for (const job of [syncCharts, syncSetlists, syncMine, syncSetLyrics]) {
       try {
         await job();
       } catch (e) {

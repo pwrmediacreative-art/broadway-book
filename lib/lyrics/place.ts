@@ -22,6 +22,7 @@ export interface Placed {
   line: number; // the line's number in the lyrics
   text: string;
   moved: boolean; // the player put it here ("Adjust lyrics")
+  bars: string[]; // its words split over the row's bars (words over bars), one entry per bar
 }
 
 // Upper bounds the database checks too (lyrics_song_prefs.placements).
@@ -73,7 +74,20 @@ export const findRow = (rows: BarRow[], ref: RowRef) => rows.findIndex((x) => sa
  * BPM: lines are spread evenly over the rows.
  */
 export function autoPlace(view: ChartView, lines: LyricLine[], rows: BarRow[] = barRows(view)): number[] {
-  if (!rows.length) return lines.map(() => -1);
+  return autoSpots(view, lines, rows).map((s) => s.row);
+}
+
+/** Where a line lands: its bar row (index into barRows, -1 = none) and, inside that row, the
+ *  stretch of bars it is sung over (bar offsets, 0..row bars). Untimed lines cover the row. */
+export interface Spot {
+  row: number;
+  from: number;
+  to: number;
+}
+
+/** autoPlace with the bar stretch each line covers (for words over bars). */
+export function autoSpots(view: ChartView, lines: LyricLine[], rows: BarRow[] = barRows(view)): Spot[] {
+  if (!rows.length) return lines.map(() => ({ row: -1, from: 0, to: 0 }));
   const order: number[] = [];
   view.sections.forEach((s, i) => {
     const own = rows.flatMap((x, k) => (x.section === i ? [k] : []));
@@ -92,14 +106,52 @@ export function autoPlace(view: ChartView, lines: LyricLine[], rows: BarRow[] = 
     const at = lines.map((l) => (l.t !== null ? (last = Math.max(0, l.t) / barSec) : last));
     const end = Math.max(0, ...at);
     const squeeze = end >= total ? total / (end + 1) : 1;
-    return at.map((b) => {
-      const bar = b * squeeze;
+    const pos = at.map((b) => b * squeeze);
+    const slot = pos.map((bar) => {
       let k = 0;
       while (k + 1 < starts.length && starts[k + 1] <= bar) k++;
-      return order[k];
+      return k;
+    });
+    return pos.map((bar, i) => {
+      const k = slot[i];
+      const bars = rows[order[k]].bars;
+      const from = Math.min(bars, Math.max(0, bar - starts[k]));
+      // Sung until the next line starts, when that is still in this pass of the row.
+      let j = i + 1;
+      while (j < pos.length && pos[j] <= bar) j++;
+      const to = j < pos.length && slot[j] === k ? Math.min(bars, pos[j] - starts[k]) : bars;
+      return { row: order[k], from, to: Math.max(to, Math.min(bars, from + 0.5)) };
     });
   }
-  return lines.map((_, i) => order[Math.min(order.length - 1, Math.floor((i * order.length) / lines.length))]);
+  return lines.map((_, i) => {
+    const row = order[Math.min(order.length - 1, Math.floor((i * order.length) / lines.length))];
+    return { row, from: 0, to: rows[row].bars };
+  });
+}
+
+/** Rough syllable count (vowel groups, a silent final e dropped), at least 1. */
+export function syllables(word: string): number {
+  const w = word.toLowerCase().replace(/[^a-z]/g, "");
+  if (!w) return 1;
+  return Math.max(1, w.replace(/e$/, "").match(/[aeiouy]+/g)?.length ?? 0);
+}
+
+/** A line's words split over `bars` bars, sung from bar offset `from` to `to`: syllables are
+ *  spread evenly over that stretch and each word goes in the bar it starts in (where a chord sheet puts the chord over it). */
+export function wordsOverBars(text: string, bars: number, from = 0, to = bars): string[] {
+  if (bars <= 0) return [];
+  const out: string[][] = Array.from({ length: bars }, () => []);
+  const words = text.split(/\s+/).filter(Boolean);
+  const syl = words.map(syllables);
+  const total = syl.reduce((a, b) => a + b, 0);
+  const span = Math.max(0, to - from);
+  let before = 0;
+  words.forEach((w, i) => {
+    const start = before / total;
+    before += syl[i];
+    out[Math.min(bars - 1, Math.max(0, Math.floor(from + start * span)))].push(w);
+  });
+  return out.map((ws) => ws.join(" "));
 }
 
 /**
@@ -109,15 +161,17 @@ export function autoPlace(view: ChartView, lines: LyricLine[], rows: BarRow[] = 
  */
 export function placeLines(view: ChartView, lines: LyricLine[], moved: ReadonlyMap<number, RowRef>): Map<string, Placed[]> {
   const rows = barRows(view);
-  const auto = autoPlace(view, lines, rows);
+  const auto = autoSpots(view, lines, rows);
   const out = new Map<string, Placed[]>();
   lines.forEach((l, i) => {
     const m = moved.get(i);
     const at = m ? findRow(rows, m) : -1;
-    const k = at >= 0 ? at : auto[i];
+    const k = at >= 0 ? at : auto[i].row;
     if (k < 0) return;
+    const n = rows[k].bars;
     const list = out.get(rows[k].key) ?? [];
-    list.push({ line: i, text: l.text, moved: at >= 0 });
+    const bars = at >= 0 ? wordsOverBars(l.text, n) : wordsOverBars(l.text, n, auto[i].from, auto[i].to);
+    list.push({ line: i, text: l.text, moved: at >= 0, bars });
     out.set(rows[k].key, list);
   });
   for (const list of out.values()) list.sort((a, b) => a.line - b.line);

@@ -4,6 +4,7 @@
 // audience setting). Nothing is stored or cached here: responses are private + no-store,
 // and never indexed.
 import { NextResponse } from "next/server";
+import { allow, retryAfter } from "@/lib/lyrics/limit";
 import { findLyrics, lyricsCandidates } from "@/lib/lyrics/provider";
 import { sessionClient } from "@/lib/supabase/session";
 
@@ -16,6 +17,12 @@ export async function GET(request: Request) {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) return reply({ status: "none" }, 400);
 
   const db = await sessionClient();
+  // Per-visitor limit: the signed-in player, else their address (lib/lyrics/limit.ts).
+  const { data: claims } = await db.auth.getClaims();
+  const who = (claims?.claims?.sub as string | undefined) ?? request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "anon";
+  if (!allow(who)) {
+    return NextResponse.json({ status: "error" }, { status: 429, headers: { ...HEADERS, "Retry-After": String(retryAfter(who)) } });
+  }
   const { data, error } = await db.rpc("lyrics_song", { p_slug: slug });
   if (error) return reply({ status: "error" }, 500);
   const song = (data as { song_id: string; title: string; artist: string | null; hidden: boolean; lrclib_id: number | null; admin: boolean }[] | null)?.[0];

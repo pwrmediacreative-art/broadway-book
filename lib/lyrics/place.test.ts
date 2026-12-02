@@ -85,7 +85,7 @@ describe("placing and moving", () => {
     ]);
     // The verse loses its second row: "one" goes back to its automatic row.
     const edited = chart("{key: G} {bpm: 120}", "[Intro] 1 4 5 1\n[V] 1 1 4 4\n[C x2] 4 5 1 1");
-    expect(placeLines(edited, lines, moved).get("0.0")?.[0]).toEqual({ line: 0, text: "one", moved: false });
+    expect(placeLines(edited, lines, moved).get("0.0")?.[0]).toMatchObject({ line: 0, text: "one", moved: false });
   });
   it("steps one row up or down", () => {
     const rows = barRows(timed);

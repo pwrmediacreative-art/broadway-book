@@ -12,41 +12,17 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { setLyricsHidden, setLyricsPick } from "@/app/api/lyrics/actions";
 import { OfflineNote } from "@/app/OfflineRoot";
 import type { ChartView } from "@/lib/chart";
-import type { LyricLine } from "@/lib/lyrics/match";
+import { clearAllCaches, fetchLyrics, readCache, type Answer } from "@/lib/lyrics/cache";
 import { saveMine, setPanel, syncMine, syncPanel, useMine, usePanel } from "@/lib/lyrics/mine";
 import { barRows, decodePlacements, encodePlacements, findRow, placeLines, stepRow, type RowRef } from "@/lib/lyrics/place";
+import { MODES, setSongMode, syncDefaultMode, useSongMode, type ChartMode } from "@/lib/lyrics/view";
 import { useNavMe } from "@/lib/nav/me";
 import { rememberedUser } from "@/lib/offline/user";
 import { OFFLINE_MSG, useOffline } from "@/lib/offline/status";
-import { readPref, setPref } from "@/lib/prefs";
 import { browserClient } from "@/lib/supabase/browser";
 import type { ChartLyrics } from "./Chart";
 
-type Source = { provider: string; id: number; title: string; artist: string; album: string | null };
-type Answer =
-  | { status: "ok"; text: string; lines?: LyricLine[]; synced?: boolean; source: Source; admin: boolean; songId?: string; pinned?: number | null }
-  | { status: "none" | "hidden"; admin?: boolean; songId?: string; pinned?: number | null }
-  | { status: "off" | "error" };
 type Candidate = { id: number; title: string; artist: string; album: string | null; seconds: number | null; hasLyrics: boolean };
-
-const CACHE = "bb.lyrics.cache.";
-const cacheKey = (slug: string) => `${CACHE}${slug}`;
-/** Kill switch / audience change: drop every song's saved lyrics on this phone. */
-function clearAllCaches() {
-  try {
-    for (const k of Object.keys(localStorage)) if (k.startsWith(CACHE)) localStorage.removeItem(k);
-  } catch {
-    // storage blocked
-  }
-}
-const readCache = (slug: string): Answer | null => {
-  try {
-    const v = JSON.parse(readPref(cacheKey(slug)) ?? "null");
-    return v?.status === "ok" ? (v as Answer) : null;
-  } catch {
-    return null;
-  }
-};
 
 /** Does the /admin audience include this player? null = unknown (offline or still asking). */
 let allowedAsk: Promise<boolean> | null = null;
@@ -94,20 +70,6 @@ function useUid(): string | null {
   return me === undefined ? remembered : (me?.id ?? null);
 }
 
-/** Live from the server; the phone's copy when offline or on an error. Keeps that copy in step. */
-async function fetchLyrics(slug: string, offline: boolean): Promise<Answer | null> {
-  if (offline) return readCache(slug);
-  try {
-    const res = await fetch(`/api/lyrics?slug=${encodeURIComponent(slug)}`, { cache: "no-store" });
-    const a = (await res.json()) as Answer;
-    if (a.status === "ok") setPref(cacheKey(slug), JSON.stringify(a));
-    else if (a.status === "off") clearAllCaches(); // kill switch: every saved song goes
-    else if (a.status !== "error") setPref(cacheKey(slug), null); // hidden / none: drop this song's copy
-    return a.status === "error" ? (readCache(slug) ?? a) : a;
-  } catch {
-    return readCache(slug) ?? { status: "error" };
-  }
-}
 // One request per song per page (the song page and its Full song pop-up share it).
 const asked = new Map<string, Promise<Answer | null>>();
 function getLyrics(slug: string, offline: boolean, fresh: boolean): Promise<Answer | null> {
@@ -126,25 +88,29 @@ function getLyrics(slug: string, offline: boolean, fresh: boolean): Promise<Answ
 type AdjustState = { slug: string; moved: Map<number, RowRef>; sel: number | null; err: string | null; busy: boolean };
 
 /** Everything one song's lyrics need: the button, the lines under the bar rows, Adjust, the panel. */
-export function useLyrics(slug: string, view: ChartView | null, { enabled = true }: { enabled?: boolean } = {}) {
+export function useLyrics(slug: string, view: ChartView | null, { enabled = true, whole = false }: { enabled?: boolean; whole?: boolean } = {}) {
   const hydrated = useHydrated();
   const allowed = useLyricsAllowed();
   const offline = useOffline();
   const wide = useWide();
   const uid = useUid();
   const mine = useMine(uid, slug);
+  const mode = useSongMode(slug);
   const panelOn = usePanel();
   const [got, setGot] = useState<{ slug: string; a: Answer | null } | null>(null);
   const [nonce, setNonce] = useState(0); // bump to fetch again (admin changes)
 
   // The saved copy only matters offline (parsing it on every render would cost stage mode).
   const visible = enabled && hydrated && (allowed === true || (allowed === null && offline && !!readCache(slug)));
-  const on = visible && mine.shown;
+  const on = visible && mode !== "chart";
 
-  // Signed in: the account's choice for this song (and the side panel switch) win when newer.
+  // Signed in: the account's moved lines, Default view and side panel switch win when newer.
   useEffect(() => {
     if (visible && uid && !offline) void syncMine(uid, slug);
   }, [visible, uid, slug, offline]);
+  useEffect(() => {
+    if (uid && !offline) void syncDefaultMode(uid);
+  }, [uid, offline]);
   useEffect(() => {
     if (visible && wide && uid && !offline) void syncPanel(uid);
   }, [visible, wide, uid, offline]);
@@ -226,14 +192,17 @@ export function useLyrics(slug: string, view: ChartView | null, { enabled = true
     },
   };
 
+  const shape: ChartLyrics["mode"] = mode === "lyrics" ? "only" : whole ? "under" : "over";
   const chart: ChartLyrics | undefined = rows
-    ? { rows, adjust: adjusting ? { selected: adjusting.sel, pick: edit.pick, drop } : undefined }
+    ? { rows, mode: shape, adjust: adjusting ? { selected: adjusting.sel, pick: edit.pick, drop } : undefined }
     : undefined;
 
   return {
     slug,
     visible,
     on,
+    mode,
+    shape,
     answer,
     loading,
     offline,
@@ -245,18 +214,18 @@ export function useLyrics(slug: string, view: ChartView | null, { enabled = true
     chart,
     edit,
     reload,
-    toggle: () => {
-      if (on) setAdjust(null);
-      void saveMine(uid, slug, { shown: !mine.shown }).catch(() => {});
+    setMode: (m: ChartMode) => {
+      if (m === "chart") setAdjust(null);
+      setSongMode(slug, m);
     },
     setPanel: (v: boolean) => setPanel(uid, v),
   };
 }
 export type SongLyrics = ReturnType<typeof useLyrics>;
 
-/** What the Lyrics button says. Quiet when there's nothing to show. */
-function buttonLabel(l: SongLyrics): string {
-  if (!l.on) return "Lyrics";
+/** Said quietly next to the view picker when words were asked for but there are none to show. */
+function statusNote(l: SongLyrics): string | null {
+  if (!l.on) return null;
   if (l.loading) return "Lyrics…";
   switch (l.answer?.status) {
     case "none":
@@ -266,29 +235,91 @@ function buttonLabel(l: SongLyrics): string {
     case "error":
       return "Couldn’t load lyrics";
     default:
-      return "Lyrics";
+      return null;
   }
 }
 
+/** Lyrics audience from /admin (settings are public): 0 off, 1 admins, 2 signed-in, 3 everyone. */
+let audienceAsk: Promise<number> | null = null;
+function useAudience(): number | null {
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    audienceAsk ??= (async () => {
+      const { data, error } = await browserClient().from("settings").select("value").eq("key", "lyrics_audience").maybeSingle();
+      if (error) throw error;
+      return Number(data?.value ?? 0);
+    })();
+    audienceAsk.then(
+      (v) => alive && setN(v),
+      () => {
+        audienceAsk = null;
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return n;
+}
+
+/** Signed out while lyrics are open to signed-in players: point the way in instead of hiding. */
+function SignInForLyrics({ slug, stage }: { slug: string; stage: boolean }) {
+  const uid = useUid();
+  const offline = useOffline();
+  const hydrated = useHydrated();
+  const audience = useAudience();
+  if (!hydrated || uid || offline || audience !== 2) return null;
+  const href = `/login?next=${encodeURIComponent(`/songs/${slug}`)}`;
+  return (
+    <a
+      href={href}
+      className={stage ? "flex h-11 shrink-0 items-center rounded-bb-control px-2 text-sm font-bold text-bb-cue-gray active:bg-bb-case-charcoal" : "bb-btn bb-btn-secondary h-12 px-3 text-base"}
+    >
+      Sign in for lyrics
+    </a>
+  );
+}
+
+/** Chart · Lyrics · Both for this song (kept for the song on this device). */
+function ViewPicker({ lyr, stage }: { lyr: SongLyrics; stage: boolean }) {
+  const base = stage
+    ? "h-11 shrink-0 px-2 text-sm font-bold active:bg-bb-case-charcoal"
+    : "bb-btn h-12 px-3 text-base";
+  return (
+    <div className="flex shrink-0" role="group" aria-label="View">
+      {MODES.map((m, i) => {
+        const picked = lyr.mode === m.id;
+        const look = stage ? (picked ? "text-bb-downbeat-amber" : "text-bb-cue-gray") : picked ? "bb-on" : "bb-btn-secondary";
+        const edge = i === 0 ? "rounded-r-none" : i === MODES.length - 1 ? "rounded-l-none" : "rounded-none";
+        return (
+          <button key={m.id} type="button" onClick={() => lyr.setMode(m.id)} aria-pressed={picked} className={`${base} ${stage ? "rounded-bb-control" : edge} ${look}`}>
+            {m.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
- * The song's Lyrics button, with the "Side panel" switch on a big screen. On the song page
- * (`page`) also "Adjust lyrics" and, for admins, Hide / Pick another.
+ * The song's view picker (Chart · Lyrics · Both), with the "Side panel" switch on a big screen.
+ * On the song page (`page`) also "Adjust lyrics" and, for admins, Hide / Pick another.
+ * Signed out while lyrics are for signed-in players: "Sign in for lyrics" instead.
  */
 export function LyricsControls({ lyr, page = false }: { lyr: SongLyrics; page?: boolean }) {
   const [tools, setTools] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  if (!lyr.visible || lyr.answer?.status === "off") return null;
-  const label = buttonLabel(lyr);
-  const lit = lyr.on && lyr.answer?.status === "ok";
+  if (!lyr.visible || lyr.answer?.status === "off") return <SignInForLyrics slug={lyr.slug} stage={!page} />;
+  const note = statusNote(lyr);
   const showPanel = lyr.wide && lyr.on && lyr.answer?.status === "ok";
   if (!page) {
     // Stage header: same height as the other header buttons.
     const quiet = "h-11 shrink-0 rounded-bb-control px-2 text-sm font-bold active:bg-bb-case-charcoal";
     return (
       <>
-        <button type="button" onClick={lyr.toggle} aria-pressed={lyr.on} className={`${quiet} ${lit ? "text-bb-downbeat-amber" : "text-bb-cue-gray"}`}>
-          {label}
-        </button>
+        <ViewPicker lyr={lyr} stage />
+        {note && <span className="shrink-0 px-1 text-sm text-bb-cue-gray">{note}</span>}
         {showPanel && (
           <button type="button" onClick={() => lyr.setPanel(!lyr.panelOn)} aria-pressed={lyr.panelOn} className={`${quiet} ${lyr.panelOn ? "text-bb-downbeat-amber" : "text-bb-cue-gray"}`}>
             Side panel
@@ -300,9 +331,8 @@ export function LyricsControls({ lyr, page = false }: { lyr: SongLyrics; page?: 
   const small = "bb-btn h-12 px-3 text-base";
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-      <button type="button" onClick={lyr.toggle} aria-pressed={lyr.on} className={`${small} ${lit ? "bb-on" : lyr.on ? "bb-btn-quiet text-bb-cue-gray" : "bb-btn-secondary"}`}>
-        {label}
-      </button>
+      <ViewPicker lyr={lyr} stage={false} />
+      {note && <span className="text-base text-bb-cue-gray">{note}</span>}
       {showPanel && (
         <button type="button" onClick={() => lyr.setPanel(!lyr.panelOn)} aria-pressed={lyr.panelOn} className={`${small} ${lyr.panelOn ? "bb-on" : "bb-btn-secondary"}`}>
           Side panel

@@ -128,7 +128,7 @@ export default function SongView({ slug, songId, title, artist, isExample, unver
     if (t) goTo(`/songs/${t.slug}`);
   };
   // Lyrics under the bar rows (Q18): the song's Lyrics button, Adjust lyrics, desktop panel.
-  const lyr = useLyrics(slug, s.view);
+  const lyr = useLyrics(slug, s.view, { whole });
   useSongKeys(go, (e) => {
     if (pop) return true; // the Full song pop-up handles its own keys
     if (lyr.edit.active) {
