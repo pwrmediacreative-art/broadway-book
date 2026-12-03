@@ -52,6 +52,11 @@ async function Dashboard() {
   const { data: lyr } = await db.from("settings").select("value").eq("key", "lyrics_audience").maybeSingle();
   const { data: toReview } = await db.rpc("renames_to_review");
   const playerRenames = (Array.isArray(toReview) ? toReview : []) as { song_id: string; slug: string; old_title: string; old_artist: string | null; new_title: string; new_artist: string | null; by: string; at: string }[];
+  // Charts whose tempo needs a person (scripts/tempo.ts fills this; null before the first run).
+  const { data: tempoRows } = await db.rpc("tempo_to_fix");
+  const tempoFix = (Array.isArray(tempoRows) ? tempoRows : null) as
+    | { slug: string; title: string; artist: string | null; status: "no_fit" | "skipped"; chart_bpm: number | null; found_bpm: number | null }[]
+    | null;
   const lyricsAudience = ([0, 1, 2, 3].includes(lyr?.value as number) ? lyr!.value : 0) as 0 | 1 | 2 | 3;
 
   return (
@@ -96,6 +101,38 @@ async function Dashboard() {
           </ul>
         )}
       </section>
+
+      {tempoFix && (
+        <section className="bb-panel mb-8 flex flex-col gap-2 p-4" aria-label="Tempos to check">
+          <h2 className="text-xl font-semibold">Tempos to check ({tempoFix.length})</h2>
+          <p className="text-base text-bb-cue-gray">
+            The chart&apos;s BPM doesn&apos;t match the recording&apos;s lyric timing, so Both shows the chart, then the
+            lyrics below. Fix the {"{bpm:}"} line, or the roadmap, and chords line up again.
+          </p>
+          {tempoFix.length === 0 ? (
+            <p className="text-base text-bb-cue-gray">None right now.</p>
+          ) : (
+            <details>
+              <summary className="cursor-pointer py-2 text-base underline">Show the list</summary>
+              <ul className="divide-y divide-bb-rule-gray">
+                {tempoFix.map((r) => (
+                  <li key={r.slug} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2 text-base">
+                    <Link href={`/songs/${r.slug}`} className="underline">
+                      {r.title}
+                      {r.artist ? ` — ${r.artist}` : ""}
+                    </Link>
+                    <span className="text-bb-cue-gray">
+                      {r.status === "skipped"
+                        ? `Fits at ${r.found_bpm ?? "?"}, add it by hand`
+                        : `Chart ${r.chart_bpm ?? "none"}${r.found_bpm ? ` · GetSongBPM ${r.found_bpm}` : ""}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+      )}
 
       <ul className="divide-y divide-bb-rule-gray border-y border-bb-rule-gray">
         {SECTIONS.map((sec) => (

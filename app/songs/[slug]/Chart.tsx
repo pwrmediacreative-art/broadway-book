@@ -330,6 +330,31 @@ export default function Chart({
   lyrics?: ChartLyrics;
 }) {
   const bars = barIds(view, hold, play);
+  const plain = lyrics?.plain;
+  if (plain) {
+    const block = (
+      <div data-lyrics-block="" className={`${lyrics.mode === "only" ? WORDS : SHEET} font-bb-ui font-normal flex flex-col text-bb-chart-white`}>
+        {plain.map((t, i) => (
+          <p key={i} className="break-words">
+            {t}
+          </p>
+        ))}
+      </div>
+    );
+    if (lyrics.mode === "only") {
+      return (
+        <div ref={rootRef} data-lyrics-chart="" className="@container w-full leading-snug" style={{ fontFamily, fontWeight, ...style }}>
+          {block}
+        </div>
+      );
+    }
+    return (
+      <div ref={rootRef} className="flex w-full flex-col gap-[1em]" style={style}>
+        <Chart view={view} chords={chords} fontFamily={fontFamily} fontWeight={fontWeight} hold={hold} play={play} paper={paper} />
+        <div style={{ fontFamily }}>{block}</div>
+      </div>
+    );
+  }
   return (
     <div
       ref={rootRef}
@@ -416,6 +441,9 @@ export interface ChartLyrics {
   /** sheet: each lyric line with the numbers above the words (Both, like a chord sheet);
    *  only: words alone, section by section (Lyrics view). Never in Full song. */
   mode: "sheet" | "only";
+  /** Set when the app can't time the words (no BPM, or one that doesn't fit the recording): the
+   *  chart is drawn as usual (sheet) or not at all (only), then every line below in one block. */
+  plain?: string[];
   /** Both: chords a player (or everyone) put on a word, line → (chord id → word). */
   pins?: ChordPins;
   /** "Adjust lyrics": tap a line to pick it, drag it onto another bar row to move it. */

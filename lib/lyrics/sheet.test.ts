@@ -109,8 +109,8 @@ describe("sheetRow: chords on the exact word", () => {
 describe("timing", () => {
   it("word-timed lyrics put each word at its own time", () => {
     // 60 bpm 4/4: one bar = 4 seconds.
-    const view = buildView(parseChart("{title: Test}\n{key: G} {bpm: 60} {time: 4/4}\n\n[V] 1 4 5 1\n").doc);
-    const lines = [{ t: 0, text: "one two three four", w: [0, 4, 8, 12] }];
+    const view = buildView(parseChart("{title: Test}\n{key: G} {bpm: 60} {time: 4/4}\n\n[V] 1 4 5 1\n1 4 5 1\n").doc);
+    const lines = [{ t: 0, text: "one two three four", w: [0, 4, 8, 12] }, ...[16, 24, 28].map((t) => ({ t, text: "more" }))];
     expect(autoSpots(view, lines)[0].words).toEqual([0, 1, 2, 3]);
     const placed = [...placeLines(view, lines, new Map()).values()].flat()[0];
     expect(placed.wordPos).toEqual([0, 4, 8, 12]);

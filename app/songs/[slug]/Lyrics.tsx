@@ -13,6 +13,7 @@ import { setLyricsHidden, setLyricsPick } from "@/app/api/lyrics/actions";
 import { OfflineNote } from "@/app/OfflineRoot";
 import type { ChartView } from "@/lib/chart";
 import { clearAllCaches, fetchLyrics, readCache, type Answer } from "@/lib/lyrics/cache";
+import { tempoFit } from "@/lib/lyrics/fit";
 import { saveMine, setPanel, syncMine, syncPanel, useMine, usePanel } from "@/lib/lyrics/mine";
 import {
   barRows,
@@ -157,6 +158,9 @@ export function useLyrics(slug: string, view: ChartView | null, { enabled = true
   const lines = ok?.lines ?? null;
   const record = ok?.source.id ?? null;
   const rowsOfChart = useMemo(() => (view ? barRows(view) : []), [view]);
+  // Words go under bars only when the chart's BPM fits the lyric timing (lib/lyrics/fit). Otherwise
+  // the app can't tell which line goes where, so it shows the chart, then the words (never a guess).
+  const timed = useMemo(() => !!(view && lines?.length && tempoFit(view, lines, view.meta.bpm, rowsOfChart).ok), [view, lines, rowsOfChart]);
   // Everyone's agreed placements (3 players, or an admin) under this player's own, which win.
   // Both count only for the lyrics record they were made on: another record starts over.
   const shared = ok?.shared;
@@ -220,7 +224,7 @@ export function useLyrics(slug: string, view: ChartView | null, { enabled = true
     chord: adjusting?.chord ?? null,
     err: adjusting?.err ?? null,
     busy: adjusting?.busy ?? false,
-    canAdjust: !!lines?.length,
+    canAdjust: !!lines?.length && timed,
     start: () =>
       setAdjust({ slug, moved: new Map(saved.moved), pins: copyPins(saved.pins), sel: null, chord: null, err: null, busy: false }),
     pick: (line: number) => setAdjust((a) => a && { ...a, sel: a.sel === line ? null : line, chord: null }),
@@ -264,6 +268,7 @@ export function useLyrics(slug: string, view: ChartView | null, { enabled = true
     ? {
         rows,
         mode: shape,
+        plain: timed ? undefined : (lines ?? []).map((l) => l.text),
         pins,
         adjust: adjusting
           ? {

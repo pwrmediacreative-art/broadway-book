@@ -174,3 +174,7 @@ Smaller issues found along the way. One line each. Blockers never go here.
 - Chords on words: saving after taking a shared (3-agree) chord pin off a line doesn't record "no pin" for that line, so the shared pin comes back for that player after a reload; saving also counts the shared pins the player kept as their own votes (same as line moves).
 - Chords on words: LRCLIB records seen so far have no word stamps, so every placement is the syllable-pace guess until players fix it; Music.AI word timing is the paid next step (co-founder item).
 - Chords on words: in Adjust (Both) the 44px chord and word buttons make the sheet much taller than when reading; fine for now, maybe tighter on desktop.
+- Tempo: most charts with a correct BPM still don't fit the lyric timing because repeats and roadmaps aren't written out (calibration: 10 of 49), so those songs show chart-then-lyrics in Both; fitting through the roadmap (`[C x2]`, D.S.) is the next step.
+- Tempo: `npm run tempo` isn't run on import; run it by hand after each Dropbox import (or wire it into the AI batch later).
+- Tempo: GetSongBPM search field names (`song_id`, `tempo`, `artist.name`) are from their docs, unconfirmed until the first run with a key; the script stops on a refused key.
+- Tempo: the "Tempos to check" list on /admin is a plain list; no one-tap "use the suggested BPM" yet (admins edit the {bpm:} line).

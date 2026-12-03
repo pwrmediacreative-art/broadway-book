@@ -347,7 +347,8 @@ html:has(#bb-tabs):not([data-full]) {
     --bb-rail: 6rem;
   }
 }
-html[data-full] #bb-tabs {
+html[data-full] #bb-tabs,
+html[data-full] #bb-credits {
   display: none;
 }
 body {

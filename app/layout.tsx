@@ -66,6 +66,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <ViewTransition default="none" update={{ "bb-tab": "bb-tab-fade", default: "none" }}>
           {children}
         </ViewTransition>
+        {/* GetSongBPM's free tempo API requires a link back on our site (scripts/tempo.ts). */}
+        <footer id="bb-credits" className="mt-auto px-4 pb-3 pt-6 text-center text-base text-bb-cue-gray">
+          Tempos from{" "}
+          <a href="https://getsongbpm.com" className="underline underline-offset-2">
+            GetSongBPM.com
+          </a>
+        </footer>
         {/* Visitor counts (Vercel Web Analytics: no cookies, no personal data). */}
         <Suspense fallback={null}>
           <Analytics />

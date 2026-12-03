@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { buildView, parseChart } from "../chart";
 import { lrcLines, lyricLines, plainLines } from "./match";
-import { autoPlace, barRows, decodePlacements, encodePlacements, labelHash, placeLines, stepRow } from "./place";
+import { autoPlace, autoSpots, barRows, decodePlacements, encodePlacements, labelHash, placeLines, stepRow } from "./place";
 
 const chart = (head: string, body: string) => buildView(parseChart(`{title: Test}\n${head}\n\n${body}\n`).doc);
 // 120 bpm 4/4: one bar = 2 seconds.
@@ -55,11 +55,18 @@ describe("auto-placement", () => {
   });
   it("3/4 makes bars shorter", () => {
     const waltz = chart("{key: G} {bpm: 120} {time: 3/4}", BODY); // a bar = 1.5s
-    expect(autoPlace(waltz, [{ t: 6.1, text: "line one" }])).toEqual([1]);
+    const lines = [6.1, 12, 18, 24].map((t) => ({ t, text: "line" }));
+    expect(autoPlace(waltz, lines)).toEqual([1, 2, 3, 3]);
   });
-  it("squeezes lyrics that run past the chart", () => {
-    const at = autoPlace(timed, [{ t: 0, text: "a" }, { t: 400, text: "b" }]);
-    expect(at).toEqual([0, 3]);
+  it("squeezes lyrics that run a little past the chart", () => {
+    // Chart = 20 bars (40s); the last line at bar 21.
+    const at = autoPlace(timed, [0, 8, 16, 24, 42].map((t) => ({ t, text: "a" })));
+    expect(at).toEqual([0, 0, 1, 2, 3]);
+  });
+  it("a BPM that doesn't fit the recording: lines are spread evenly instead", () => {
+    // Way past the chart's end at 120 bpm: the tempo (or the chart's layout) doesn't match.
+    const lines = [0, 100, 200, 300, 400].map((t) => ({ t, text: "a" }));
+    expect(autoSpots(timed, lines).every((s) => !s.timed)).toBe(true);
   });
   it("spreads plain lyrics (or no BPM) evenly over the rows in play order", () => {
     const lines = plainLines("one\ntwo\nthree\nfour\nfive");

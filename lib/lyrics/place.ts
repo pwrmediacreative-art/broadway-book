@@ -5,6 +5,7 @@
 // 2nd "C" = 1) and which bar row inside that section, so a player's placement survives edits
 // elsewhere in the chart. Only these numbers and the line number are ever saved, never text.
 import { beatsPerBar, layoutRow, type ChartView } from "../chart";
+import { tempoFit } from "./fit";
 import { MAX_LINES, type LyricLine } from "./match";
 
 export interface RowRef {
@@ -81,12 +82,26 @@ export const findRow = (rows: BarRow[], ref: RowRef) => rows.findIndex((x) => sa
 /**
  * The bar row each line goes under when the player hasn't moved it (index into barRows, -1 when
  * the chart has no bars). Rows are walked in play order, a section once per pass ([C x2] twice).
- * Synced lyrics + the chart's BPM and time signature: a line's time picks its bar (when the
- * lyrics run past the chart as written, the times are squeezed to fit). Plain lyrics, or no
- * BPM: lines are spread evenly over the rows.
+ * Synced lyrics + a chart BPM that fits the recording (lib/lyrics/fit): a line's time picks its
+ * bar (when the lyrics run a little past the chart, the times are squeezed to fit). Plain
+ * lyrics, no BPM, or a BPM that doesn't fit: lines are spread evenly over the rows.
  */
 export function autoPlace(view: ChartView, lines: LyricLine[], rows: BarRow[] = barRows(view)): number[] {
   return autoSpots(view, lines, rows).map((s) => s.row);
+}
+
+/** Bar rows in the order they're played: a section's rows once per pass ([C x2] twice). */
+export function playOrder(view: ChartView, rows: BarRow[] = barRows(view)): { order: number[]; passOf: number[] } {
+  const order: number[] = [];
+  const passOf: number[] = [];
+  view.sections.forEach((s, i) => {
+    const own = rows.flatMap((x, k) => (x.section === i ? [k] : []));
+    for (let p = 0; p < Math.max(1, s.repeat); p++) {
+      order.push(...own);
+      passOf.push(...own.map(() => p));
+    }
+  });
+  return { order, passOf };
 }
 
 /** Where a line lands: its bar row (index into barRows, -1 = none) and, inside that row, the
@@ -103,17 +118,12 @@ export interface Spot {
 /** autoPlace with the bar stretch each line covers (for words over bars). */
 export function autoSpots(view: ChartView, lines: LyricLine[], rows: BarRow[] = barRows(view)): Spot[] {
   if (!rows.length) return lines.map(() => ({ row: -1, from: 0, to: 0, pass: 0, timed: false }));
-  const order: number[] = [];
-  const passOf: number[] = [];
-  view.sections.forEach((s, i) => {
-    const own = rows.flatMap((x, k) => (x.section === i ? [k] : []));
-    for (let p = 0; p < Math.max(1, s.repeat); p++) {
-      order.push(...own);
-      passOf.push(...own.map(() => p));
-    }
-  });
+  const { order, passOf } = playOrder(view, rows);
   const bpm = view.meta.bpm;
-  if (bpm && lines.some((l) => l.t !== null)) {
+  // Only when the BPM fits the recording (lib/lyrics/fit): otherwise times would land in the
+  // wrong rows, so the lines are spread evenly (and the Both view shows the chart, then the words).
+  const fit = bpm && lines.some((l) => l.t !== null) ? tempoFit(view, lines, bpm, rows) : null;
+  if (bpm && fit?.ok) {
     const barSec = (beatsPerBar(view.meta.time) * 60) / bpm;
     const starts: number[] = [];
     let total = 0;
@@ -122,7 +132,8 @@ export function autoSpots(view: ChartView, lines: LyricLine[], rows: BarRow[] = 
       total += rows[k].bars;
     }
     let last = 0;
-    const at = lines.map((l) => (l.t !== null ? (last = Math.max(0, l.t) / barSec) : last));
+    // The recording's start may sit a little before or after the chart's bar 0 (fit.offset bars).
+    const at = lines.map((l) => (l.t !== null ? (last = Math.max(0, l.t / barSec - fit.offset)) : last));
     const end = Math.max(0, ...at);
     const squeeze = end >= total ? total / (end + 1) : 1;
     const pos = at.map((b) => b * squeeze);
@@ -140,7 +151,10 @@ export function autoSpots(view: ChartView, lines: LyricLine[], rows: BarRow[] = 
       while (j < pos.length && pos[j] <= bar) j++;
       const to = j < pos.length && slot[j] === k ? Math.min(bars, pos[j] - starts[k]) : bars;
       const w = lines[i].w;
-      const words = w?.length === splitWords(lines[i].text).length ? w.map((t) => Math.min(bars, Math.max(0, (t / barSec) * squeeze - starts[k]))) : undefined;
+      const words =
+        w?.length === splitWords(lines[i].text).length
+          ? w.map((t) => Math.min(bars, Math.max(0, (t / barSec - fit.offset) * squeeze - starts[k])))
+          : undefined;
       return { row: order[k], from, to: Math.max(to, Math.min(bars, from + 0.5)), pass: passOf[k], timed: true, ...(words ? { words } : {}) };
     });
   }

@@ -36,7 +36,9 @@
     "check:lyrics-placements": "node --env-file=.env.local scripts/check-lyrics-placements.mjs",
     "check:lyrics-shared": "node --env-file=.env.local scripts/check-lyrics-shared.mjs",
     "check:invites": "node --env-file=.env.local scripts/check-invites.mjs",
-    "remove:demos": "node --env-file=.env.local --import tsx scripts/remove-demo-songs.ts"
+    "remove:demos": "node --env-file=.env.local --import tsx scripts/remove-demo-songs.ts",
+    "tempo": "node --env-file=.env.local --require ./scripts/lib/server-only.cjs --import tsx scripts/tempo.ts",
+    "check:tempo": "node --env-file=.env.local scripts/check-tempo.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

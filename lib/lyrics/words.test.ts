@@ -49,20 +49,23 @@ describe("spots", () => {
       { t: 8, text: "first half words" },
       { t: 12, text: "second half words" },
       { t: 16, text: "next row" },
+      { t: 24, text: "chorus" },
+      { t: 32, text: "chorus again" },
     ];
-    expect(autoSpots(timed, lines)).toMatchObject([
+    expect(autoSpots(timed, lines).slice(0, 3)).toMatchObject([
       { row: 1, from: 0, to: 2 },
       { row: 1, from: 2, to: 4 },
       { row: 2, from: 0, to: 4 },
     ]);
-    expect(autoPlace(timed, lines)).toEqual([1, 1, 2]);
+    expect(autoPlace(timed, lines)).toEqual([1, 1, 2, 3, 3]);
   });
   it("untimed: every line covers its whole row", () => {
     const spots = autoSpots(untimed, [{ t: null, text: "one" }, { t: null, text: "two" }]);
     expect(spots.every((s) => s.from === 0 && s.to === 4)).toBe(true);
   });
   it("timed lines are sung from their own time, about a syllable per eighth note", () => {
-    const rows = placeLines(timed, [{ t: 8, text: "first half words" }, { t: 12, text: "second half" }], new Map());
+    const more = [16, 24, 32].map((t) => ({ t, text: "more" }));
+    const rows = placeLines(timed, [{ t: 8, text: "first half words" }, { t: 12, text: "second half" }, ...more], new Map());
     expect(rows.get("1.0")!.map((p) => p.bars)).toEqual([
       ["first half words", "", "", ""],
       ["", "", "second half", ""],
