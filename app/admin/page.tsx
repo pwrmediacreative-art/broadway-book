@@ -55,7 +55,7 @@ async function Dashboard() {
   // Charts whose tempo needs a person (scripts/tempo.ts fills this; null before the first run).
   const { data: tempoRows } = await db.rpc("tempo_to_fix");
   const tempoFix = (Array.isArray(tempoRows) ? tempoRows : null) as
-    | { slug: string; title: string; artist: string | null; status: "no_fit" | "skipped"; chart_bpm: number | null; found_bpm: number | null }[]
+    | { slug: string; title: string; artist: string | null; status: "no_fit" | "skipped"; chart_bpm: number | null; found_bpm: number | null; source: "getsongbpm" | "deezer" | null }[]
     | null;
   const lyricsAudience = ([0, 1, 2, 3].includes(lyr?.value as number) ? lyr!.value : 0) as 0 | 1 | 2 | 3;
 
@@ -124,7 +124,7 @@ async function Dashboard() {
                     <span className="text-bb-cue-gray">
                       {r.status === "skipped"
                         ? `Fits at ${r.found_bpm ?? "?"}, add it by hand`
-                        : `Chart ${r.chart_bpm ?? "none"}${r.found_bpm ? ` · GetSongBPM ${r.found_bpm}` : ""}`}
+                        : `Chart ${r.chart_bpm ?? "none"}${r.found_bpm ? ` · ${r.source === "deezer" ? "Deezer" : "GetSongBPM"} ${r.found_bpm}` : ""}`}
                     </span>
                   </li>
                 ))}

@@ -66,8 +66,8 @@ try {
   check(!!(await song()).verified_at, "setup: the chart is Verified");
 
   const run = randomUUID();
-  const setArgs = (chart, bpm = 96) => ({ p_song: songId, p_chart: chart, p_bpm: bpm, p_run: run, p_found: 96, p_score: 0.8, p_lrclib: 1 });
-  const noteArgs = { p_song: songId, p_status: "no_fit", p_chart_bpm: null, p_found: 120, p_score: 0.4, p_lrclib: 1, p_run: run };
+  const setArgs = (chart, bpm = 96) => ({ p_song: songId, p_chart: chart, p_bpm: bpm, p_run: run, p_found: 96, p_score: 0.8, p_lrclib: 1, p_source: "deezer" });
+  const noteArgs = { p_song: songId, p_status: "no_fit", p_chart_bpm: null, p_found: 120, p_score: 0.4, p_lrclib: 1, p_run: run, p_source: "deezer" };
 
   // ── who may write ──
   blocked(await anon.rpc("tempo_set", setArgs(WITH)), "a visitor can't set a tempo");
@@ -82,6 +82,7 @@ try {
   blocked(await svc.rpc("tempo_set", setArgs(WITH, 120)), "tempo_set refuses a BPM that isn't the one in the text");
   blocked(await svc.rpc("tempo_set", setArgs(BASE)), "tempo_set refuses a chart with no {bpm:}");
   blocked(await svc.rpc("tempo_note", { ...noteArgs, p_status: "added" }), "tempo_note can't claim a tempo was added");
+  blocked(await svc.rpc("tempo_set", { ...setArgs(WITH), p_source: "somewhere" }), "tempo_set refuses an unknown source");
   check((await text()) === BASE, "nothing changed after the refusals");
 
   // ── a BPM-only change ──
@@ -91,6 +92,8 @@ try {
   check(!!cur.verified_at && cur.verified_revision_id === cur.current_revision_id && cur.unverified === false, "a BPM-only change keeps Verified", cur);
   const vlog = (await svc.from("verification_log").select("reason").eq("song_id", songId).order("id")).data;
   check(vlog?.at(-1)?.reason?.includes("tempo"), "the history says it stayed verified for a tempo change", vlog?.at(-1));
+  const rev = await svc.from("revisions").select("note").eq("id", cur.current_revision_id).single();
+  check(rev.data?.note === "Tempo added from Deezer (BPM only)", "the history names the source", rev.data?.note);
   const pub = await anon.from("songs").select("bpm").eq("slug", slug).maybeSingle();
   check(pub.data?.bpm === 96, "visitors see the new tempo");
 
@@ -115,7 +118,7 @@ try {
   // ── the admin list ──
   ok(await svc.rpc("tempo_note", noteArgs), "the script records a tempo that doesn't fit");
   const list = ok(await admin.db.rpc("tempo_to_fix"), "admins load the to-fix list");
-  check(list?.some((r) => r.slug === slug && r.found_bpm === 120), "the list shows it with the suggested tempo", list?.find((r) => r.slug === slug));
+  check(list?.some((r) => r.slug === slug && r.found_bpm === 120 && r.source === "deezer"), "the list shows it with the suggested tempo", list?.find((r) => r.slug === slug));
   const pl = await player.db.rpc("tempo_to_fix");
   check(!pl.data?.length, "players get an empty list", pl.data?.length);
   blocked(await anon.rpc("tempo_to_fix"), "visitors can't call the list");

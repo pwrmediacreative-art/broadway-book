@@ -176,5 +176,6 @@ Smaller issues found along the way. One line each. Blockers never go here.
 - Chords on words: in Adjust (Both) the 44px chord and word buttons make the sheet much taller than when reading; fine for now, maybe tighter on desktop.
 - Tempo: most charts with a correct BPM still don't fit the lyric timing because repeats and roadmaps aren't written out (calibration: 10 of 49), so those songs show chart-then-lyrics in Both; fitting through the roadmap (`[C x2]`, D.S.) is the next step.
 - Tempo: `npm run tempo` isn't run on import; run it by hand after each Dropbox import (or wire it into the AI batch later).
+- Tempo: GetSongBPM.com was down (503) on 2026-12-03 when the owner tried to sign up; Deezer covers lookups until a key exists.
 - Tempo: GetSongBPM search field names (`song_id`, `tempo`, `artist.name`) are from their docs, unconfirmed until the first run with a key; the script stops on a refused key.
 - Tempo: the "Tempos to check" list on /admin is a plain list; no one-tap "use the suggested BPM" yet (admins edit the {bpm:} line).

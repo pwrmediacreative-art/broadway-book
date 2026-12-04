@@ -11,21 +11,22 @@
 // For each published chart: fetch its synced lyrics (LRCLIB, kept in memory only, never stored),
 // then
 //   * the chart's BPM fits the lyric timing          -> "fits"
-//   * no BPM on the chart: look it up on GetSongBPM, try it (and double / half);
+//   * no BPM on the chart: look it up (GetSongBPM, else Deezer: lib/tempo/lookup.ts), try it
+//     (and double / half);
 //       fits -> written into the chart's {bpm:} line ("added"; a Verified chart stays Verified)
 //       no fit -> "no_fit" (admin list), unknown song -> "not_found"
 //   * a BPM that doesn't fit: never replaced by the script -> "no_fit" with the looked-up tempo
 //     as a suggestion (admin list; owner's decision: play safe, tell admins)
 //   * no timed lyrics -> "no_timing"
-// Needs SUPABASE_SERVICE_ROLE_KEY and GETSONGBPM_API_KEY in .env.local (server only). Without
-// the GetSongBPM key it still checks charts that already have a BPM.
+// Needs SUPABASE_SERVICE_ROLE_KEY in .env.local (server only). GETSONGBPM_API_KEY is optional:
+// without it (or while GetSongBPM is down) tempos come from Deezer alone.
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { buildView, parseChart } from "../lib/chart";
 import { bestTempo, tempoFit } from "../lib/lyrics/fit";
 import { findLyrics } from "../lib/lyrics/provider";
 import { setBpm } from "../lib/tempo/chart";
-import { lookupTempo } from "../lib/tempo/getsongbpm";
+import { findTempo, getSongBpmSkipped, type TempoSource } from "../lib/tempo/lookup";
 
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(n);
@@ -38,7 +39,6 @@ const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!url || !key) throw new Error("Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env.local");
 const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-const hasKey = !!process.env.GETSONGBPM_API_KEY;
 
 type Status = "fits" | "added" | "no_fit" | "not_found" | "no_timing" | "skipped" | "error";
 interface Song {
@@ -85,7 +85,7 @@ async function pins(): Promise<Map<string, number>> {
   return new Map((data ?? []).map((r) => [r.song_id, r.lrclib_id]));
 }
 
-async function note(s: Song, status: Exclude<Status, "added" | "error">, found: number | null, score: number | null, lrclib: number | null, run: string) {
+async function note(s: Song, status: Exclude<Status, "added" | "error">, found: number | null, score: number | null, lrclib: number | null, run: string, source: TempoSource | null = null) {
   if (!apply) return;
   const { error } = await db.rpc("tempo_note", {
     p_song: s.id,
@@ -95,6 +95,7 @@ async function note(s: Song, status: Exclude<Status, "added" | "error">, found: 
     p_score: score,
     p_lrclib: lrclib,
     p_run: run,
+    p_source: source,
   });
   if (error) throw error;
 }
@@ -121,22 +122,22 @@ async function check(s: Song, pinned: number | undefined, run: string): Promise<
     await note(s, "fits", null, own.score, lrclib, run);
     return { status: "fits", detail: `${view.meta.bpm} (score ${own.score.toFixed(2)})` };
   }
-  const look = hasKey ? await lookupTempo(s.title, s.artist) : null;
+  const look = await findTempo(s.title, s.artist);
+  const from = look?.source === "deezer" ? "Deezer" : "GetSongBPM";
   if (!look) {
-    if (!hasKey && !view.meta.bpm) return { status: "skipped", detail: "no GETSONGBPM_API_KEY yet" };
     const status = view.meta.bpm ? "no_fit" : "not_found";
     await note(s, status, null, own?.score ?? null, lrclib, run);
-    return { status, detail: view.meta.bpm ? `chart ${view.meta.bpm} doesn't fit (${own?.reason})` : "GetSongBPM doesn't know it" };
+    return { status, detail: view.meta.bpm ? `chart ${view.meta.bpm} doesn't fit (${own?.reason})` : "no tempo found (GetSongBPM, Deezer)" };
   }
   const best = bestTempo(view, lines, look.bpm);
   if (view.meta.bpm || !best) {
     // Never replace a chart's own BPM: an admin decides (the looked-up tempo is the suggestion).
-    await note(s, "no_fit", best?.bpm ?? look.bpm, best?.score ?? null, lrclib, run);
-    return { status: "no_fit", detail: `chart ${view.meta.bpm ?? "none"}, GetSongBPM ${look.bpm}${best ? ` fits as ${best.bpm}` : ", doesn't fit"}` };
+    await note(s, "no_fit", best?.bpm ?? look.bpm, best?.score ?? null, lrclib, run, look.source);
+    return { status: "no_fit", detail: `chart ${view.meta.bpm ?? "none"}, ${from} ${look.bpm}${best ? ` fits as ${best.bpm}` : ", doesn't fit"}` };
   }
   const next = setBpm(text, best.bpm);
   if (!next) {
-    await note(s, "skipped", best.bpm, best.score, lrclib, run);
+    await note(s, "skipped", best.bpm, best.score, lrclib, run, look.source);
     return { status: "skipped", detail: `would add ${best.bpm}, but the chart text isn't canonical` };
   }
   if (apply) {
@@ -148,10 +149,11 @@ async function check(s: Song, pinned: number | undefined, run: string): Promise<
       p_found: look.bpm,
       p_score: best.score,
       p_lrclib: lrclib,
+      p_source: look.source,
     });
     if (error) throw error;
   }
-  return { status: "added", detail: `${best.bpm}${best.bpm !== look.bpm ? ` (GetSongBPM lists ${look.bpm})` : ""}, score ${best.score.toFixed(2)}` };
+  return { status: "added", detail: `${best.bpm}${best.bpm !== look.bpm ? ` (${from} lists ${look.bpm})` : ` from ${from}`}, score ${best.score.toFixed(2)}` };
 }
 
 async function undo() {
@@ -169,7 +171,7 @@ async function main() {
   const run = randomUUID();
   const list = (await songs()).slice(0, Number(opt("--limit") ?? Infinity));
   const picks = await pins();
-  console.log(`${apply ? "Run" : "Trial run (nothing is written)"}: ${list.length} songs${hasKey ? "" : " (no GETSONGBPM_API_KEY yet, so only existing BPMs are checked)"}`);
+  console.log(`${apply ? "Run" : "Trial run (nothing is written)"}: ${list.length} songs${getSongBpmSkipped() ? ` (${getSongBpmSkipped()}: tempos from Deezer)` : ""}`);
   const counts: Record<string, number> = {};
   for (const [i, s] of list.entries()) {
     let r: { status: Status; detail: string };
@@ -177,7 +179,7 @@ async function main() {
       r = await check(s, picks.get(s.id), run);
     } catch (e) {
       r = { status: "error", detail: e instanceof Error ? e.message : String(e) };
-      if (/refused the key|not set/.test(r.detail)) {
+      if (/^Deezer/.test(r.detail)) {
         console.log(`Stopped: ${r.detail}`);
         break;
       }
@@ -186,6 +188,8 @@ async function main() {
     console.log(`${String(i + 1).padStart(4)} ${r.status.padEnd(9)} ${s.slug}  ${r.detail}`);
   }
   console.log(JSON.stringify(counts));
+  const skip = getSongBpmSkipped();
+  if (skip && skip.startsWith("GetSongBPM")) console.log(skip);
   if (apply) console.log(`Run id (for --undo): ${run}`);
 }
 

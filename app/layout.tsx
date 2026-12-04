@@ -71,6 +71,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           Tempos from{" "}
           <a href="https://getsongbpm.com" className="underline underline-offset-2">
             GetSongBPM.com
+          </a>{" "}
+          and{" "}
+          <a href="https://www.deezer.com" className="underline underline-offset-2">
+            Deezer
           </a>
         </footer>
         {/* Visitor counts (Vercel Web Analytics: no cookies, no personal data). */}
