@@ -135,6 +135,12 @@ async function check(s: Song, pinned: number | undefined, run: string): Promise<
     await note(s, "no_fit", best?.bpm ?? look.bpm, best?.score ?? null, lrclib, run, look.source);
     return { status: "no_fit", detail: `chart ${view.meta.bpm ?? "none"}, ${from} ${look.bpm}${best ? ` fits as ${best.bpm}` : ", doesn't fit"}` };
   }
+  if (best.bpm !== look.bpm) {
+    // Fits only at half or double the listed tempo: players would read a misleading "81 bpm" for a
+    // 162 song, so an admin decides (owner's decision, 2026-12-03).
+    await note(s, "no_fit", look.bpm, best.score, lrclib, run, look.source);
+    return { status: "no_fit", detail: `chart none, ${from} ${look.bpm} fits only as ${best.bpm} (half/double)` };
+  }
   const next = setBpm(text, best.bpm);
   if (!next) {
     await note(s, "skipped", best.bpm, best.score, lrclib, run, look.source);
